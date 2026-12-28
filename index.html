@@ -114,7 +114,7 @@
     <!-- MAIN 2-COLUMN LAYOUT (Izquierda compacta + Centro amplio) -->
     <div class="print-layout max-w-[1680px] w-full mx-auto px-4 sm:px-6 py-4 flex-1 grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
 
-        <!-- LEFT SIDEBAR: Ret. Comercial + Stock + Más Atrasados -->
+        <!-- LEFT SIDEBAR: Ret. Comercial + Stock + Turno Prog. + Más Atrasados -->
         <aside class="xl:col-span-2 space-y-3 xl:sticky xl:top-20">
             <!-- Retenido Comercial -->
             <button type="button" id="btnRetenidoComercial" onclick="toggleSpecialMode('retenido')" class="w-full text-left p-3.5 rounded-2xl bg-white border-2 border-purple-200 hover:border-purple-500 shadow-sm transition-all cursor-pointer">
@@ -136,6 +136,17 @@
                     <span id="badgeStock" class="text-sm font-extrabold px-2 py-0.5 rounded-full bg-teal-100 text-teal-700">0</span>
                 </div>
                 <div class="text-[11px] text-slate-500">Con leyenda STOCK</div>
+            </button>
+
+            <!-- Turno Programado -->
+            <button type="button" id="btnTurno" onclick="toggleSpecialMode('turno')" class="w-full text-left p-3.5 rounded-2xl bg-white border-2 border-indigo-200 hover:border-indigo-500 shadow-sm transition-all cursor-pointer">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-indigo-700">
+                        <i class="fa-solid fa-calendar-check mr-1"></i>Turno Prog.
+                    </span>
+                    <span id="badgeTurno" class="text-sm font-extrabold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">0</span>
+                </div>
+                <div class="text-[11px] text-slate-500">Excluidos de pendientes</div>
             </button>
 
             <!-- Más Atrasados -->
@@ -492,7 +503,7 @@
         let activeZone = '';
         let activeDelay = '';       // '' | '72h' | '48h' | '24h'
         let activeSegment = '';     // '' | 'Auto' | 'Camioneta' | 'Camion' | 'Bultos'
-        let specialMode = '';       // '' | 'retenido' | 'stock'
+        let specialMode = '';       // '' | 'retenido' | 'stock' | 'turno'
         let activeTab = 'remitos';
 
         // Default realistic sample (NEUMASUR S.A. 22/12/2026)
@@ -508,7 +519,8 @@
             { remito: '0201-00376120', fecha: '2026-12-21', cliente: 'MORALEZ GUSTAVO EULALIO ALEJ', vendedor: 'AC - Adrian Castro', notas: 'Urgente', zona: 'GBA OESTE', cubiertas: 24, auto: 0, camioneta: 24, camion: 0, unidBulto: 600, bultos: 20 },
             { remito: '0201-00376150', fecha: '2026-12-21', cliente: 'FILIPPI FEDERICO ALEJANDRO', vendedor: 'GLO - GONZALO LODOSA', notas: '.', zona: 'GBA NORTE', cubiertas: 16, auto: 12, camioneta: 4, camion: 0, unidBulto: 0, bultos: 0 },
             { remito: '0201-00376190', fecha: '2026-12-22', cliente: 'CLIENTE EJEMPLO RETENIDO', vendedor: 'DR - AGUSTIN (R)', notas: 'RETENIDO COMERCIAL - revisar saldo', zona: 'CABA', cubiertas: 12, auto: 12, camioneta: 0, camion: 0, unidBulto: 0, bultos: 0 },
-            { remito: '0201-00376195', fecha: '2026-12-22', cliente: 'DEPOSITO CENTRAL S.A.', vendedor: 'AC - Adrian Castro', notas: 'STOCK sucursal sur', zona: 'GBA SUR', cubiertas: 20, auto: 0, camioneta: 8, camion: 12, unidBulto: 0, bultos: 0 }
+            { remito: '0201-00376195', fecha: '2026-12-22', cliente: 'DEPOSITO CENTRAL S.A.', vendedor: 'AC - Adrian Castro', notas: 'STOCK sucursal sur', zona: 'GBA SUR', cubiertas: 20, auto: 0, camioneta: 8, camion: 12, unidBulto: 0, bultos: 0 },
+            { remito: '0201-00376199', fecha: '2026-12-22', cliente: 'CLIENTE EJEMPLO TURNO', vendedor: 'GLO - GONZALO LODOSA', notas: 'TURNO 28/12 10:00 hs', zona: 'GBA NORTE', cubiertas: 10, auto: 6, camioneta: 4, camion: 0, unidBulto: 0, bultos: 0 }
         ];
 
         const DEFAULT_BULTOS_REF = [
@@ -556,6 +568,14 @@
 
         function isStockOrder(r) {
             return stripAccents(r.notas || '').toUpperCase().includes('STOCK');
+        }
+
+        function isTurnoOrder(r) {
+            return /\bTURNOS?\b/.test(stripAccents(r.notas || '').toUpperCase());
+        }
+
+        function isExcludedFromDelay(r) {
+            return isRetenidoComercial(r) || isStockOrder(r) || isTurnoOrder(r);
         }
 
         function matchesDeliveryMode(zona) {
@@ -772,7 +792,7 @@
             const r = remitosData.find(x => String(x.remito) === String(remitoId));
             if (!r) return;
 
-            const isExcluded = isRetenidoComercial(r) || isStockOrder(r);
+            const isExcluded = isExcludedFromDelay(r);
             const days = isExcluded ? 0 : daysSince(r.fecha);
             const fechaHora = `${formatDateAR(r.fecha)}${r.hora ? ' ' + r.hora : ''}`;
             const subject = `Remito ${r.remito} - ${r.cliente} (${r.zona})`;
@@ -829,12 +849,13 @@
         // RENDERING
         // ============================================================
         function getActiveBasePool() {
-            // Excludes Retenido Comercial from normal pending pool
-            return remitosData.filter(r => !isRetenidoComercial(r));
+            // Excludes Retenido Comercial and Turno Programado from normal pending pool
+            return remitosData.filter(r => !isRetenidoComercial(r) && !isTurnoOrder(r));
         }
 
         function getFilteredForKPIs() {
             if (specialMode === 'retenido') return remitosData.filter(r => isRetenidoComercial(r));
+            if (specialMode === 'turno') return remitosData.filter(r => isTurnoOrder(r));
             if (specialMode === 'stock') return getActiveBasePool().filter(r => isStockOrder(r));
             return getActiveBasePool().filter(r => {
                 if (!matchesDeliveryMode(r.zona)) return false;
@@ -850,6 +871,7 @@
 
             const normalPool = getActiveBasePool();
             const retenidos = remitosData.filter(r => isRetenidoComercial(r));
+            const turnos = remitosData.filter(r => isTurnoOrder(r));
             const stocks = normalPool.filter(r => isStockOrder(r));
 
             // Delivery mode button counts & styles
@@ -933,8 +955,13 @@
             }
             const sPill = document.getElementById('activeSpecialPill');
             if (specialMode) {
+                const specialLabels = {
+                    retenido: 'RETENIDO COMERCIAL',
+                    turno: 'TURNO PROGRAMADO',
+                    stock: 'STOCK'
+                };
                 sPill.classList.remove('hidden');
-                document.getElementById('activeSpecialName').textContent = specialMode === 'retenido' ? 'RETENIDO COMERCIAL' : 'STOCK';
+                document.getElementById('activeSpecialName').textContent = specialLabels[specialMode] || specialMode.toUpperCase();
             } else {
                 sPill.classList.add('hidden');
             }
@@ -942,14 +969,16 @@
             // Populate zone dropdown (acorde al modo activo)
             const zoneSource = specialMode === 'retenido'
                 ? retenidos
-                : (specialMode === 'stock'
-                    ? stocks
-                    : normalPool.filter(r => matchesDeliveryMode(r.zona)));
+                : (specialMode === 'turno'
+                    ? turnos
+                    : (specialMode === 'stock'
+                        ? stocks
+                        : normalPool.filter(r => matchesDeliveryMode(r.zona))));
             const zones = [...new Set(zoneSource.map(r => r.zona).filter(Boolean))].sort();
             const sel = document.getElementById('zoneSelect');
             sel.innerHTML = `<option value="">Todas las zonas</option>` + zones.map(z => `<option value="${escapeHtml(z)}" ${z === activeZone ? 'selected' : ''}>${escapeHtml(z)}</option>`).join('');
 
-            // Right sidebar special counters
+            // Left sidebar special counters
             document.getElementById('badgeRetenido').textContent = fmtInt(retenidos.length);
             document.getElementById('btnRetenidoComercial').classList.toggle('ring-2', specialMode === 'retenido');
             document.getElementById('btnRetenidoComercial').classList.toggle('ring-purple-500', specialMode === 'retenido');
@@ -957,6 +986,10 @@
             document.getElementById('badgeStock').textContent = fmtInt(stocks.length);
             document.getElementById('btnStock').classList.toggle('ring-2', specialMode === 'stock');
             document.getElementById('btnStock').classList.toggle('ring-teal-500', specialMode === 'stock');
+
+            document.getElementById('badgeTurno').textContent = fmtInt(turnos.length);
+            document.getElementById('btnTurno').classList.toggle('ring-2', specialMode === 'turno');
+            document.getElementById('btnTurno').classList.toggle('ring-indigo-500', specialMode === 'turno');
 
             // Filtered pool for KPIs & sidebars
             const kpiPool = getFilteredForKPIs();
@@ -1010,8 +1043,8 @@
                 renderTrucksCapacity(logAuto, logCamioneta, logCamion);
             }
 
-            // Delay KPI cards (+72 hs, 48 hs, 24 hs) — excluir siempre RETENIDO COMERCIAL y STOCK
-            const delayEligiblePool = kpiPool.filter(r => !isRetenidoComercial(r) && !isStockOrder(r));
+            // Delay KPI cards (+72 hs, 48 hs, 24 hs) — excluir siempre RETENIDO COMERCIAL, STOCK y TURNO
+            const delayEligiblePool = kpiPool.filter(r => !isExcludedFromDelay(r));
             const d72 = delayEligiblePool.filter(r => daysSince(r.fecha) >= 3);
             const d48 = delayEligiblePool.filter(r => daysSince(r.fecha) === 2);
             const d24 = delayEligiblePool.filter(r => daysSince(r.fecha) === 1);
@@ -1043,8 +1076,8 @@
         }
 
         function renderOldestList(normalPool) {
-            // Excluir RETENIDO COMERCIAL (ya excluido en normalPool) y también STOCK
-            let source = normalPool.filter(r => !isRetenidoComercial(r) && !isStockOrder(r));
+            // Excluir RETENIDO COMERCIAL y TURNO (ya excluidos en normalPool) y también STOCK
+            let source = normalPool.filter(r => !isExcludedFromDelay(r));
             const badge = document.getElementById('oldestScopeBadge');
             if (deliveryMode === 'logistica') {
                 source = source.filter(r => !isRetiroZone(r.zona));
@@ -1082,7 +1115,7 @@
             const q = (searchEl ? searchEl.value : '').toLowerCase().trim();
             const list = getFilteredForKPIs().filter(r => {
                 if (activeDelay) {
-                    if (isRetenidoComercial(r) || isStockOrder(r)) return false;
+                    if (isExcludedFromDelay(r)) return false;
                     if (activeDelay === '72h' && daysSince(r.fecha) < 3) return false;
                     if (activeDelay === '48h' && daysSince(r.fecha) !== 2) return false;
                     if (activeDelay === '24h' && daysSince(r.fecha) !== 1) return false;
@@ -1114,11 +1147,11 @@
                 return;
             }
             tbody.innerHTML = list.map(r => {
-                const isExcludedFromDelay = isRetenidoComercial(r) || isStockOrder(r);
-                const days = isExcludedFromDelay ? 0 : daysSince(r.fecha);
+                const excludedFromDelay = isExcludedFromDelay(r);
+                const days = excludedFromDelay ? 0 : daysSince(r.fecha);
                 let rowCls = 'hover:bg-slate-50 border-l-4 border-l-transparent';
                 let dayBadge = '';
-                if (!isExcludedFromDelay) {
+                if (!excludedFromDelay) {
                     if (days >= 3) {
                         rowCls = 'bg-rose-50/70 hover:bg-rose-100/70 border-l-4 border-l-rose-500';
                         dayBadge = `<span class="ml-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-200 text-rose-800">${days}d</span>`;
@@ -1238,7 +1271,7 @@
             const segFilter = (activeSegment && activeSegment !== 'Bultos') ? activeSegment : '';
             const pool = getFilteredForKPIs().filter(r => {
                 if (activeDelay) {
-                    if (isRetenidoComercial(r) || isStockOrder(r)) return false;
+                    if (isExcludedFromDelay(r)) return false;
                     if (activeDelay === '72h' && daysSince(r.fecha) < 3) return false;
                     if (activeDelay === '48h' && daysSince(r.fecha) !== 2) return false;
                     if (activeDelay === '24h' && daysSince(r.fecha) !== 1) return false;
