@@ -604,9 +604,15 @@
             if (parts.length !== 3 || parts.some(isNaN)) return 0;
             const utcRef = Date.UTC(ref.getFullYear(), ref.getMonth(), ref.getDate());
             const utcDt = Date.UTC(parts[0], parts[1] - 1, parts[2]);
-            // Diferencia exacta en días calendario:
-            // Si la ref es 23/12 -> 22/12 = 1 día (24 hs), 21/12 = 2 días (48 hs), <=20/12 = 3+ días (+72 hs)
-            return Math.max(0, Math.round((utcRef - utcDt) / 86400000));
+            if (utcDt >= utcRef) return 0;
+            // Diferencia exacta en días hábiles (lunes a viernes, excluyendo sábados y domingos):
+            // Ej: viernes -> lunes = 1 día hábil (24 hs), jueves -> lunes = 2 (48 hs), miércoles -> lunes = 3 (+72 hs)
+            let count = 0;
+            for (let t = utcDt + 86400000; t <= utcRef; t += 86400000) {
+                const dow = new Date(t).getUTCDay();
+                if (dow !== 0 && dow !== 6) count += 1;
+            }
+            return count;
         }
 
         function formatDateAR(dateStr) {
@@ -803,7 +809,7 @@
                 `Comparto el detalle del siguiente remito pendiente:`,
                 ``,
                 `- Remito: ${r.remito}`,
-                `- Fecha Lote: ${fechaHora}${days > 0 ? ` (Demora: ${days} día${days === 1 ? '' : 's'})` : ''}`,
+                `- Fecha Lote: ${fechaHora}${days > 0 ? ` (Demora: ${days} día${days === 1 ? ' hábil' : 's hábiles'})` : ''}`,
                 `- Cliente: ${r.cliente || '-'}`,
                 `- Vendedor: ${r.vendedor || '-'}`,
                 `- Zona: ${r.zona || '-'}`,
@@ -866,7 +872,7 @@
 
         function renderAll() {
             const refD = getReferenceDate();
-            document.getElementById('reportRefDate').textContent = `Ref. cálculo demora: ${refD.toLocaleDateString('es-AR')}`;
+            document.getElementById('reportRefDate').textContent = `Ref. cálculo demora: ${refD.toLocaleDateString('es-AR')} (días hábiles)`;
             document.getElementById('skuCountBadge').textContent = fmtInt(Object.keys(skuMap).length);
 
             const normalPool = getActiveBasePool();
