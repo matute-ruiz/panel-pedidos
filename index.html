@@ -1,0 +1,1601 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NEUMASUR S.A. — Panel de Remitos Pendientes</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <!-- SheetJS for Excel/CSV Import -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .custom-scrollbar::-webkit-scrollbar { height: 8px; width: 8px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 9999px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* Estilos para imprimir / exportar PDF solo con la información central */
+        @media print {
+            body {
+                background: #ffffff !important;
+            }
+            header,
+            aside,
+            #toast,
+            .no-print {
+                display: none !important;
+            }
+            .print-layout {
+                display: block !important;
+                max-width: 100% !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            main {
+                width: 100% !important;
+                max-width: 100% !important;
+            }
+            .custom-scrollbar {
+                overflow: visible !important;
+            }
+            table {
+                min-width: 100% !important;
+                font-size: 10px !important;
+            }
+            tr {
+                break-inside: avoid;
+                page-break-inside: avoid;
+            }
+        }
+    </style>
+</head>
+<body class="bg-blue-50/70 text-slate-800 min-h-screen flex flex-col">
+
+    <!-- HEADER -->
+    <header class="bg-gradient-to-r from-blue-950 via-blue-900 to-blue-800 border-b border-blue-950 sticky top-0 z-30 shadow-md">
+        <div class="max-w-[1680px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-blue-500/30 border border-blue-300/40 text-white flex items-center justify-center shadow-sm">
+                    <i class="fa-solid fa-truck-fast text-lg"></i>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-extrabold text-white leading-tight">NEUMASUR S.A.</h1>
+                    <p class="text-[11px] sm:text-xs text-blue-100/90 font-medium">
+                        Panel de Remitos Pendientes · <span id="reportRefDate">Fecha Lote ref: 22/12/2026</span>
+                    </p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <!-- Base SKU Upload -->
+                <label class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-semibold cursor-pointer transition">
+                    <i class="fa-solid fa-database text-blue-200"></i>
+                    <span>Base SKU</span>
+                    <span id="skuCountBadge" class="px-1.5 py-0.5 rounded-full bg-blue-500/40 text-[10px] font-bold">0</span>
+                    <input type="file" id="skuFileInput" accept=".xlsx,.xls,.csv" class="hidden">
+                </label>
+
+                <!-- Cargar Excel Pendientes -->
+                <label class="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold shadow-sm cursor-pointer transition">
+                    <i class="fa-solid fa-file-excel"></i>
+                    <span>Cargar Excel</span>
+                    <input type="file" id="excelFileInput" accept=".xlsx,.xls,.csv" class="hidden">
+                </label>
+
+                <!-- Imprimir / PDF -->
+                <button type="button" onclick="printCenterPanel()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-bold shadow-sm transition cursor-pointer">
+                    <i class="fa-solid fa-file-pdf"></i>
+                    <span>PDF</span>
+                </button>
+
+                <!-- Exportar CSV -->
+                <button type="button" onclick="exportCSV()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-semibold transition cursor-pointer">
+                    <i class="fa-solid fa-download"></i>
+                    <span>CSV</span>
+                </button>
+
+                <!-- Restaurar datos ejemplo -->
+                <button type="button" onclick="resetToDefaultData()" title="Restaurar datos de ejemplo" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 text-xs font-semibold transition cursor-pointer">
+                    <i class="fa-solid fa-rotate-left"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- MAIN 2-COLUMN LAYOUT (Izquierda compacta + Centro amplio) -->
+    <div class="print-layout max-w-[1680px] w-full mx-auto px-4 sm:px-6 py-4 flex-1 grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+
+        <!-- LEFT SIDEBAR: Ret. Comercial + Stock + Más Atrasados -->
+        <aside class="xl:col-span-2 space-y-3 xl:sticky xl:top-20">
+            <!-- Retenido Comercial -->
+            <button type="button" id="btnRetenidoComercial" onclick="toggleSpecialMode('retenido')" class="w-full text-left p-3.5 rounded-2xl bg-white border-2 border-purple-200 hover:border-purple-500 shadow-sm transition-all cursor-pointer">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-purple-700">
+                        <i class="fa-solid fa-hand mr-1"></i>Ret. Comercial
+                    </span>
+                    <span id="badgeRetenido" class="text-sm font-extrabold px-2 py-0.5 rounded-full bg-purple-100 text-purple-700">0</span>
+                </div>
+                <div class="text-[11px] text-slate-500">Excluidos de pendientes</div>
+            </button>
+
+            <!-- Stock -->
+            <button type="button" id="btnStock" onclick="toggleSpecialMode('stock')" class="w-full text-left p-3.5 rounded-2xl bg-white border-2 border-teal-200 hover:border-teal-500 shadow-sm transition-all cursor-pointer">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-extrabold uppercase tracking-wider text-teal-700">
+                        <i class="fa-solid fa-warehouse mr-1"></i>Stock
+                    </span>
+                    <span id="badgeStock" class="text-sm font-extrabold px-2 py-0.5 rounded-full bg-teal-100 text-teal-700">0</span>
+                </div>
+                <div class="text-[11px] text-slate-500">Con leyenda STOCK</div>
+            </button>
+
+            <!-- Más Atrasados -->
+            <div class="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-sm">
+                <div class="flex items-center justify-between mb-2">
+                    <h2 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                        <i class="fa-solid fa-fire text-rose-500 mr-1"></i>Más Atrasados
+                    </h2>
+                    <span id="oldestScopeBadge" class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600">Todos</span>
+                </div>
+                <div id="oldestList" class="space-y-2"></div>
+            </div>
+        </aside>
+
+        <!-- CENTER DASHBOARD (Ancho ampliado) -->
+        <main class="xl:col-span-10 space-y-4 min-w-0">
+
+            <!-- Unified Filter Bar: Todos / RETIRA / LOGISTICA + Zonas Frecuentes -->
+            <div class="no-print bg-white/95 p-3 rounded-2xl border border-blue-200/80 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                <!-- Delivery Mode Buttons -->
+                <div class="inline-flex p-1 bg-slate-100 rounded-xl gap-1">
+                    <button type="button" id="btnModeTodos" onclick="setDeliveryMode('todos')" class="px-3 py-1.5 rounded-lg text-xs font-bold transition bg-white text-slate-900 shadow-sm">
+                        Todos <span id="cntModeTodos" class="ml-1 text-[10px] px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600">0</span>
+                    </button>
+                    <button type="button" id="btnModeRetira" onclick="setDeliveryMode('retira')" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-600 hover:text-slate-900">
+                        RETIRA <span id="cntModeRetira" class="ml-1 text-[10px] px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-700">0</span>
+                    </button>
+                    <button type="button" id="btnModeLogistica" onclick="setDeliveryMode('logistica')" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-slate-600 hover:text-slate-900">
+                        LOGISTICA <span id="cntModeLogistica" class="ml-1 text-[10px] px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-700">0</span>
+                    </button>
+                </div>
+
+                <!-- Frequent Zones Quick Buttons -->
+                <div class="flex flex-wrap items-center gap-1.5" id="frequentZonesBar">
+                    <!-- Agrupados visibles cuando deliveryMode === 'todos' -->
+                    <button type="button" data-group="logistica" onclick="setDeliveryMode('logistica')" class="group-zone-btn hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-extrabold border border-blue-200 bg-blue-50 text-blue-900 hover:border-blue-500 transition cursor-pointer">
+                        <i class="fa-solid fa-truck text-blue-700"></i>
+                        <span>LOGISTICA</span>
+                        <span id="grpLogCub" class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-700 text-white">0 cub</span>
+                        <span id="grpLogBul" class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800">0 bul</span>
+                    </button>
+                    <button type="button" data-group="retira" onclick="setDeliveryMode('retira')" class="group-zone-btn hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-extrabold border border-amber-200 bg-amber-50 text-amber-900 hover:border-amber-500 transition cursor-pointer">
+                        <i class="fa-solid fa-store text-amber-600"></i>
+                        <span>RETIRA</span>
+                        <span id="grpRetCub" class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-600 text-white">0 cub</span>
+                        <span id="grpRetBul" class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-900">0 bul</span>
+                    </button>
+
+                    <button type="button" data-zone="CABA" data-type="logistica" onclick="setZoneFilter('CABA', true)" class="freq-zone-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-400 transition">
+                        <span>CABA</span>
+                        <span class="freq-cub px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-700 text-white">0 cub</span>
+                        <span class="freq-bul px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800">0 bul</span>
+                    </button>
+                    <button type="button" data-zone="EXPRESO" data-type="logistica" onclick="setZoneFilter('EXPRESO', true)" class="freq-zone-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-400 transition">
+                        <span>EXPRESO</span>
+                        <span class="freq-cub px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-700 text-white">0 cub</span>
+                        <span class="freq-bul px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800">0 bul</span>
+                    </button>
+                    <button type="button" data-zone="GBA SUR" data-type="logistica" onclick="setZoneFilter('GBA SUR', true)" class="freq-zone-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-400 transition">
+                        <span>GBA SUR</span>
+                        <span class="freq-cub px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-700 text-white">0 cub</span>
+                        <span class="freq-bul px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800">0 bul</span>
+                    </button>
+                    <button type="button" data-zone="GBA NORTE" data-type="logistica" onclick="setZoneFilter('GBA NORTE', true)" class="freq-zone-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-400 transition">
+                        <span>GBA NORTE</span>
+                        <span class="freq-cub px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-700 text-white">0 cub</span>
+                        <span class="freq-bul px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800">0 bul</span>
+                    </button>
+                    <button type="button" data-zone="GBA OESTE" data-type="logistica" onclick="setZoneFilter('GBA OESTE', true)" class="freq-zone-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-400 transition">
+                        <span>GBA OESTE</span>
+                        <span class="freq-cub px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-700 text-white">0 cub</span>
+                        <span class="freq-bul px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-100 text-teal-800">0 bul</span>
+                    </button>
+                    <button type="button" data-zone="RETIRA CLIENTE" data-type="retira" onclick="setZoneFilter('RETIRA CLIENTE', true)" class="freq-zone-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-amber-200 bg-amber-50/70 text-amber-900 hover:border-amber-400 transition">
+                        <span>RETIRA CLIENTE</span>
+                        <span class="freq-cub px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-600 text-white">0 cub</span>
+                        <span class="freq-bul px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-900">0 bul</span>
+                    </button>
+                    <button type="button" data-zone="RETIRA DE CLIENTE YA" data-type="retira" onclick="setZoneFilter('RETIRA DE CLIENTE YA', true)" class="freq-zone-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-amber-200 bg-amber-50/70 text-amber-900 hover:border-amber-400 transition">
+                        <span>RETIRA CLIENTE YA</span>
+                        <span class="freq-cub px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-600 text-white">0 cub</span>
+                        <span class="freq-bul px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-900">0 bul</span>
+                    </button>
+                    <button type="button" data-zone="RETIRA LOGISTICA" data-type="retira" onclick="setZoneFilter('RETIRA LOGISTICA', true)" class="freq-zone-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-amber-200 bg-amber-50/70 text-amber-900 hover:border-amber-400 transition">
+                        <span>RETIRA LOGISTICA</span>
+                        <span class="freq-cub px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-600 text-white">0 cub</span>
+                        <span class="freq-bul px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-900">0 bul</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Main KPI Row: Remitos Pend. + Demoras (+72 hs, 48 hs, 24 hs) -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+                    <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Remitos Pend.</div>
+                    <div id="kpiRemitos" class="text-2xl font-extrabold text-slate-900 mt-1">0</div>
+                    <div id="kpiClientes" class="text-[11px] text-slate-500 mt-0.5">0 clientes</div>
+                </div>
+
+                <button type="button" onclick="toggleDelayFilter('72h')" id="cardDelay72" class="text-left p-4 rounded-2xl bg-white border-2 border-rose-200 hover:border-rose-500 shadow-sm transition-all cursor-pointer">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-xs font-extrabold uppercase tracking-wider text-rose-700"><i class="fa-solid fa-triangle-exclamation mr-1"></i>+72 hs</span>
+                        <span id="badgeDelay72" class="text-sm font-extrabold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700">0</span>
+                    </div>
+                    <div id="subDelay72" class="text-[11px] font-medium text-slate-600">0 cub · 0 bultos</div>
+                </button>
+
+                <button type="button" onclick="toggleDelayFilter('48h')" id="cardDelay48" class="text-left p-4 rounded-2xl bg-white border-2 border-amber-200 hover:border-amber-500 shadow-sm transition-all cursor-pointer">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-xs font-extrabold uppercase tracking-wider text-amber-700"><i class="fa-solid fa-clock mr-1"></i>48 hs</span>
+                        <span id="badgeDelay48" class="text-sm font-extrabold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-700">0</span>
+                    </div>
+                    <div id="subDelay48" class="text-[11px] font-medium text-slate-600">0 cub · 0 bultos</div>
+                </button>
+
+                <button type="button" onclick="toggleDelayFilter('24h')" id="cardDelay24" class="text-left p-4 rounded-2xl bg-white border-2 border-sky-200 hover:border-sky-500 shadow-sm transition-all cursor-pointer">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-xs font-extrabold uppercase tracking-wider text-sky-700"><i class="fa-solid fa-hourglass-half mr-1"></i>24 hs</span>
+                        <span id="badgeDelay24" class="text-sm font-extrabold px-2.5 py-0.5 rounded-full bg-sky-100 text-sky-700">0</span>
+                    </div>
+                    <div id="subDelay24" class="text-[11px] font-medium text-slate-600">0 cub · 0 bultos</div>
+                </button>
+            </div>
+
+            <!-- Segment Cards: Auto / Camioneta / Camión / Bultos -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <button type="button" id="segCardAuto" onclick="toggleSegmentFilter('Auto')" class="text-left bg-white p-3.5 rounded-2xl border-2 border-slate-200 hover:border-blue-400 shadow-sm transition-all cursor-pointer">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-bold text-blue-700 flex items-center gap-1.5"><i class="fa-solid fa-car"></i> Auto</span>
+                        <span id="segPctAuto" class="text-[11px] font-bold text-slate-500">0%</span>
+                    </div>
+                    <div id="segValAuto" class="text-xl font-extrabold text-slate-900 mb-2">0</div>
+                    <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                        <div id="segBarAuto" class="h-full bg-blue-500 rounded-full transition-all" style="width: 0%"></div>
+                    </div>
+                </button>
+
+                <button type="button" id="segCardCamioneta" onclick="toggleSegmentFilter('Camioneta')" class="text-left bg-white p-3.5 rounded-2xl border-2 border-slate-200 hover:border-purple-400 shadow-sm transition-all cursor-pointer">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-bold text-purple-700 flex items-center gap-1.5"><i class="fa-solid fa-truck-pickup"></i> Camioneta</span>
+                        <span id="segPctCamioneta" class="text-[11px] font-bold text-slate-500">0%</span>
+                    </div>
+                    <div id="segValCamioneta" class="text-xl font-extrabold text-slate-900 mb-2">0</div>
+                    <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                        <div id="segBarCamioneta" class="h-full bg-purple-500 rounded-full transition-all" style="width: 0%"></div>
+                    </div>
+                </button>
+
+                <button type="button" id="segCardCamion" onclick="toggleSegmentFilter('Camion')" class="text-left bg-white p-3.5 rounded-2xl border-2 border-slate-200 hover:border-emerald-400 shadow-sm transition-all cursor-pointer">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-bold text-emerald-700 flex items-center gap-1.5"><i class="fa-solid fa-truck"></i> Camión</span>
+                        <span id="segPctCamion" class="text-[11px] font-bold text-slate-500">0%</span>
+                    </div>
+                    <div id="segValCamion" class="text-xl font-extrabold text-slate-900 mb-2">0</div>
+                    <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                        <div id="segBarCamion" class="h-full bg-emerald-500 rounded-full transition-all" style="width: 0%"></div>
+                    </div>
+                </button>
+
+                <button type="button" id="segCardBultos" onclick="toggleSegmentFilter('Bultos')" class="text-left bg-white p-3.5 rounded-2xl border-2 border-slate-200 hover:border-teal-400 shadow-sm transition-all cursor-pointer">
+                    <div class="flex items-center justify-between mb-1.5">
+                        <span class="text-xs font-bold text-teal-700 flex items-center gap-1.5"><i class="fa-solid fa-boxes-stacked"></i> Bultos</span>
+                        <span id="segPctBultos" class="text-[11px] font-bold text-slate-500">0 rem.</span>
+                    </div>
+                    <div id="segValBultos" class="text-xl font-extrabold text-slate-900 mb-2">0</div>
+                    <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                        <div id="segBarBultos" class="h-full bg-teal-500 rounded-full transition-all" style="width: 0%"></div>
+                    </div>
+                </button>
+            </div>
+
+            <!-- Camiones Necesarios (Ocupación por unidad) -->
+            <div id="trucksSection" class="bg-white p-4 rounded-2xl border border-blue-200/80 shadow-sm">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div class="flex items-center gap-2">
+                        <div class="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
+                            <i class="fa-solid fa-truck-moving text-sm"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-800">Camiones Necesarios</h3>
+                            <p class="text-[10px] text-slate-500">Capacidad ref.: 300 Auto · 200 Camioneta · 100 Camión por unidad</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="trucksTotalCount" class="px-2.5 py-1 rounded-full bg-slate-900 text-white text-[11px] font-extrabold">0 camiones</span>
+                    </div>
+                </div>
+                <div id="trucksVisualContainer" class="flex flex-wrap gap-3"></div>
+            </div>
+
+            <!-- Tabs & Tables -->
+            <div id="tablesSection" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <!-- Tab Header -->
+                <div class="border-b border-slate-200 px-4 pt-3 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+                    <div class="flex items-center gap-1">
+                        <button type="button" id="tabBtnRemitos" onclick="switchTab('remitos')" class="px-3.5 py-2 text-xs font-bold rounded-t-xl border-b-2 border-indigo-600 text-indigo-700 bg-white">
+                            <i class="fa-solid fa-list-check mr-1.5"></i>Detalle de Remitos
+                        </button>
+                        <button type="button" id="tabBtnZonas" onclick="switchTab('zonas')" class="px-3.5 py-2 text-xs font-bold rounded-t-xl border-b-2 border-transparent text-slate-500 hover:text-slate-800">
+                            <i class="fa-solid fa-map-location-dot mr-1.5"></i>Resumen por Zona
+                        </button>
+                        <button type="button" id="tabBtnBultos" onclick="switchTab('bultos')" class="px-3.5 py-2 text-xs font-bold rounded-t-xl border-b-2 border-transparent text-slate-500 hover:text-slate-800">
+                            <i class="fa-solid fa-boxes-stacked mr-1.5"></i>Ref. Bultos
+                        </button>
+                        <button type="button" id="tabBtnProductos" onclick="switchTab('productos')" class="px-3.5 py-2 text-xs font-bold rounded-t-xl border-b-2 border-transparent text-slate-500 hover:text-slate-800">
+                            <i class="fa-solid fa-tire mr-1.5"></i>Productos
+                        </button>
+                    </div>
+
+                    <!-- Active Filter Pills -->
+                    <div class="flex flex-wrap items-center gap-1.5 pb-2">
+                        <span id="activeZonePill" class="hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-700 text-[11px] font-bold">
+                            Zona: <span id="activeZoneName"></span>
+                            <button type="button" onclick="setZoneFilter('')" class="hover:text-indigo-900"><i class="fa-solid fa-xmark"></i></button>
+                        </span>
+                        <span id="activeSpecialPill" class="hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
+                            <span id="activeSpecialName"></span>
+                            <button type="button" onclick="clearSpecialMode()" class="hover:text-amber-950"><i class="fa-solid fa-xmark"></i></button>
+                        </span>
+                    </div>
+                </div>
+
+                <!-- TAB 1: DETALLE DE REMITOS -->
+                <div id="tabPanelRemitos" class="p-4 space-y-3">
+                    <!-- Table Filters -->
+                    <div class="no-print flex flex-wrap items-center gap-2">
+                        <div class="relative flex-1 min-w-[200px]">
+                            <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                            <input type="text" id="searchInput" oninput="renderRemitosTable()" placeholder="Buscar remito, cliente, vendedor, notas..." class="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <select id="zoneSelect" onchange="setZoneFilter(this.value, false)" class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="">Todas las zonas</option>
+                        </select>
+                        <select id="delaySelect" onchange="setDelayFilter(this.value)" class="px-3 py-2 rounded-xl border border-slate-200 text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                            <option value="">Todas las demoras</option>
+                            <option value="72h">+72 hs (3+ días)</option>
+                            <option value="48h">48 hs (2 días)</option>
+                            <option value="24h">24 hs (1 día)</option>
+                        </select>
+                        <span id="tableCountInfo" class="text-[11px] font-semibold text-slate-500 ml-auto">0 remitos</span>
+                    </div>
+
+                    <!-- Remitos Table -->
+                    <div class="overflow-x-auto custom-scrollbar border border-slate-200 rounded-xl">
+                        <table class="w-full text-left border-collapse min-w-[820px]">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                    <th class="py-2.5 px-3">Fecha Lote</th>
+                                    <th class="py-2.5 px-3">Remito</th>
+                                    <th class="py-2.5 px-3">Cliente</th>
+                                    <th class="py-2.5 px-3">Zona</th>
+                                    <th class="py-2.5 px-3">Notas</th>
+                                    <th class="py-2.5 px-3 text-right">Auto</th>
+                                    <th class="py-2.5 px-3 text-right">Camioneta</th>
+                                    <th class="py-2.5 px-3 text-right">Camión</th>
+                                    <th class="py-2.5 px-3 text-right">Cubiertas</th>
+                                    <th class="py-2.5 px-3 text-right">Bultos</th>
+                                    <th class="py-2.5 px-3 text-center no-print">Outlook</th>
+                                </tr>
+                            </thead>
+                            <tbody id="remitosTableBody" class="divide-y divide-slate-100 text-xs"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- TAB 2: RESUMEN POR ZONA -->
+                <div id="tabPanelZonas" class="hidden p-4">
+                    <div class="overflow-x-auto custom-scrollbar border border-slate-200 rounded-xl">
+                        <table class="w-full text-left border-collapse min-w-[700px]">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                    <th class="py-2.5 px-3">Zona</th>
+                                    <th class="py-2.5 px-3 text-center">Tipo</th>
+                                    <th class="py-2.5 px-3 text-right">Remitos</th>
+                                    <th class="py-2.5 px-3 text-right">Auto</th>
+                                    <th class="py-2.5 px-3 text-right">Camioneta</th>
+                                    <th class="py-2.5 px-3 text-right">Camión</th>
+                                    <th class="py-2.5 px-3 text-right">Cubiertas</th>
+                                    <th class="py-2.5 px-3 text-right">Bultos</th>
+                                    <th class="py-2.5 px-3 text-center">Acción</th>
+                                </tr>
+                            </thead>
+                            <tbody id="zonasTableBody" class="divide-y divide-slate-100 text-xs"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- TAB 3: REFERENCIAS DE BULTOS -->
+                <div id="tabPanelBultos" class="hidden p-4">
+                    <p class="text-xs text-slate-500 mb-3">
+                        Cámaras, válvulas y alargadores contabilizados aparte como <strong>Bulto</strong> según las unidades por caja indicadas en la descripción.
+                    </p>
+                    <div class="overflow-x-auto custom-scrollbar border border-slate-200 rounded-xl">
+                        <table class="w-full text-left border-collapse min-w-[600px]">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                    <th class="py-2.5 px-3">Producto</th>
+                                    <th class="py-2.5 px-3">Descripción</th>
+                                    <th class="py-2.5 px-3 text-right">Un./Caja</th>
+                                    <th class="py-2.5 px-3 text-right">Unidades</th>
+                                    <th class="py-2.5 px-3 text-right">Bultos (Cajas)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="bultosRefBody" class="divide-y divide-slate-100 text-xs"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- TAB 4: PRODUCTOS POR SEGMENTO -->
+                <div id="tabPanelProductos" class="hidden p-4 space-y-3">
+                    <div class="no-print flex flex-wrap items-center gap-2">
+                        <div class="relative flex-1 min-w-[200px]">
+                            <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                            <input type="text" id="prodSearchInput" oninput="renderProductosTable()" placeholder="Buscar código SKU o descripción..." class="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        </div>
+                        <span id="prodCountInfo" class="text-[11px] font-semibold text-slate-500 ml-auto">0 productos</span>
+                    </div>
+                    <div class="overflow-x-auto custom-scrollbar border border-slate-200 rounded-xl">
+                        <table class="w-full text-left border-collapse min-w-[640px]">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                    <th class="py-2.5 px-3">Segmento</th>
+                                    <th class="py-2.5 px-3">Producto (SKU)</th>
+                                    <th class="py-2.5 px-3">Descripción</th>
+                                    <th class="py-2.5 px-3 text-right">Remitos</th>
+                                    <th class="py-2.5 px-3 text-right">Cantidad</th>
+                                </tr>
+                            </thead>
+                            <tbody id="productosTableBody" class="divide-y divide-slate-100 text-xs"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- TOAST -->
+    <div id="toast" class="fixed bottom-4 right-4 z-50 hidden px-4 py-3 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-lg max-w-sm"></div>
+
+    <script>
+        // ============================================================
+        // CONSTANTS & STATE
+        // ============================================================
+        const RETIRO_ZONES = ['RETIRA CLIENTE', 'RETIRA DE CLIENTE YA', 'RETIRA LOGISTICA'];
+        const LOGISTICA_TOP5_ZONES = ['CABA', 'EXPRESO', 'GBA SUR', 'GBA NORTE', 'GBA OESTE'];
+        const STORAGE_KEY_REMITOS = 'neuma_remitos_v3';
+        const STORAGE_KEY_SKU = 'neuma_sku_map_v1';
+
+        let remitosData = [];
+        let bultosRefData = [];
+        let skuMap = {};
+
+        let deliveryMode = 'todos'; // 'todos' | 'retira' | 'logistica'
+        let activeZone = '';
+        let activeDelay = '';       // '' | '72h' | '48h' | '24h'
+        let activeSegment = '';     // '' | 'Auto' | 'Camioneta' | 'Camion' | 'Bultos'
+        let specialMode = '';       // '' | 'retenido' | 'stock'
+        let activeTab = 'remitos';
+
+        // Default realistic sample (NEUMASUR S.A. 22/12/2026)
+        const DEFAULT_REMITOS = [
+            { remito: '0201-00368304', fecha: '2026-08-25', cliente: 'ERECTION CONT. Y MONT. IND. S.A.I.C.I', vendedor: 'AC - Adrian Castro', notas: '.', zona: 'RETIRA CLIENTE', cubiertas: 8, auto: 0, camioneta: 0, camion: 8, unidBulto: 0, bultos: 0 },
+            { remito: '0201-00368904', fecha: '2026-09-03', cliente: 'GREENSTAY SOLUTIONS S.A', vendedor: 'GLO - GONZALO LODOSA', notas: 'FACTURAR GL', zona: 'RETIRA CLIENTE', cubiertas: 2, auto: 2, camioneta: 0, camion: 0, unidBulto: 0, bultos: 0 },
+            { remito: '0201-00371805', fecha: '2026-10-15', cliente: 'DI DOMENICO JUAN MARIA', vendedor: 'DR - AGUSTIN (R)', notas: 'Retira!', zona: 'RETIRA LOGISTICA', cubiertas: 84, auto: 84, camioneta: 0, camion: 0, unidBulto: 0, bultos: 0 },
+            { remito: '0201-00371806', fecha: '2026-10-15', cliente: 'DI DOMENICO JUAN MARIA', vendedor: 'DR - AGUSTIN (R)', notas: 'Retira!', zona: 'RETIRA LOGISTICA', cubiertas: 84, auto: 84, camioneta: 0, camion: 0, unidBulto: 0, bultos: 0 },
+            { remito: '0201-00373039', fecha: '2026-11-03', cliente: 'ARAGUAS TRUCKS S. R. L.', vendedor: 'AC - Adrian Castro', notas: 'Coordinar entrega', zona: 'GBA SUR', cubiertas: 14, auto: 0, camioneta: 0, camion: 14, unidBulto: 0, bultos: 0 },
+            { remito: '0201-00374221', fecha: '2026-12-18', cliente: 'BRIZUELA NANCY ALEJANDRA', vendedor: 'DR - AGUSTIN (R)', notas: 'Cámara 678605 x4/caja', zona: 'RETIRA CLIENTE', cubiertas: 0, auto: 0, camioneta: 0, camion: 0, unidBulto: 28, bultos: 7 },
+            { remito: '0201-00375855', fecha: '2026-12-19', cliente: 'MAXIMO EQUIPE S.R.L.', vendedor: 'GLO - GONZALO LODOSA', notas: 'Cámara 620700 x50/caja', zona: 'EXPRESO', cubiertas: 0, auto: 0, camioneta: 0, camion: 0, unidBulto: 500, bultos: 10 },
+            { remito: '0201-00376101', fecha: '2026-12-20', cliente: 'GARGIULO HORACIO ROBERTO', vendedor: 'DR - AGUSTIN (R)', notas: 'Entrega AM', zona: 'CABA', cubiertas: 48, auto: 32, camioneta: 16, camion: 0, unidBulto: 0, bultos: 0 },
+            { remito: '0201-00376120', fecha: '2026-12-21', cliente: 'MORALEZ GUSTAVO EULALIO ALEJ', vendedor: 'AC - Adrian Castro', notas: 'Urgente', zona: 'GBA OESTE', cubiertas: 24, auto: 0, camioneta: 24, camion: 0, unidBulto: 600, bultos: 20 },
+            { remito: '0201-00376150', fecha: '2026-12-21', cliente: 'FILIPPI FEDERICO ALEJANDRO', vendedor: 'GLO - GONZALO LODOSA', notas: '.', zona: 'GBA NORTE', cubiertas: 16, auto: 12, camioneta: 4, camion: 0, unidBulto: 0, bultos: 0 },
+            { remito: '0201-00376190', fecha: '2026-12-22', cliente: 'CLIENTE EJEMPLO RETENIDO', vendedor: 'DR - AGUSTIN (R)', notas: 'RETENIDO COMERCIAL - revisar saldo', zona: 'CABA', cubiertas: 12, auto: 12, camioneta: 0, camion: 0, unidBulto: 0, bultos: 0 },
+            { remito: '0201-00376195', fecha: '2026-12-22', cliente: 'DEPOSITO CENTRAL S.A.', vendedor: 'AC - Adrian Castro', notas: 'STOCK sucursal sur', zona: 'GBA SUR', cubiertas: 20, auto: 0, camioneta: 8, camion: 12, unidBulto: 0, bultos: 0 }
+        ];
+
+        const DEFAULT_BULTOS_REF = [
+            { producto: '511040', desc: 'VALVULA TR413 AL. (100 u.) N.P.A.', pack: 100, unidades: 13000, bultos: 130 },
+            { producto: '511030', desc: 'VALVULA TR413 AL. (100 u.) N.J.T.', pack: 100, unidades: 200, bultos: 2 },
+            { producto: '530000', desc: 'ALARGADOR DE VALVULA METAL 162 mm. (50 u.)', pack: 50, unidades: 400, bultos: 8 },
+            { producto: '620700', desc: 'CAMARA 2.25-16 (2x1/4-16) UNIMAX KEYSTONE', pack: 50, unidades: 500, bultos: 10 },
+            { producto: '678605', desc: 'CAMARA 12.4-38/11-38 UNIMAX NEXEN', pack: 4, unidades: 28, bultos: 7 }
+        ];
+
+        // ============================================================
+        // HELPERS
+        // ============================================================
+        const fmtInt = (n) => Math.round(n || 0).toLocaleString('es-AR');
+        const fmtDec = (n) => (Number(n) || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+        function isRetiroZone(zona) {
+            return RETIRO_ZONES.includes(String(zona || '').trim().toUpperCase());
+        }
+
+        function isRetenidoComercial(r) {
+            return String(r.notas || '').toUpperCase().includes('RETENIDO COMERCIAL');
+        }
+
+        function isStockOrder(r) {
+            return String(r.notas || '').toUpperCase().includes('STOCK');
+        }
+
+        function matchesDeliveryMode(zona) {
+            if (deliveryMode === 'retira') return isRetiroZone(zona);
+            if (deliveryMode === 'logistica') return !isRetiroZone(zona);
+            return true;
+        }
+
+        function getReferenceDate() {
+            let maxStr = '';
+            for (const r of remitosData) {
+                if (r.fecha && r.fecha > maxStr) maxStr = r.fecha;
+            }
+            if (maxStr) {
+                const [y, m, d] = maxStr.split('-').map(Number);
+                return new Date(y, m - 1, d);
+            }
+            const now = new Date();
+            return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        }
+
+        function daysSince(dateStr) {
+            if (!dateStr) return 0;
+            const ref = getReferenceDate();
+            const parts = String(dateStr).split('-').map(Number);
+            if (parts.length !== 3 || parts.some(isNaN)) return 0;
+            const utcRef = Date.UTC(ref.getFullYear(), ref.getMonth(), ref.getDate());
+            const utcDt = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+            // Diferencia exacta en días calendario:
+            // Si la ref es 23/12 -> 22/12 = 1 día (24 hs), 21/12 = 2 días (48 hs), <=20/12 = 3+ días (+72 hs)
+            return Math.max(0, Math.round((utcRef - utcDt) / 86400000));
+        }
+
+        function formatDateAR(dateStr) {
+            if (!dateStr) return '-';
+            const p = String(dateStr).split('-');
+            return p.length === 3 ? `${p[2]}/${p[1]}/${p[0]}` : dateStr;
+        }
+
+        function formatDateTimeAR(dateStr, horaStr) {
+            const f = formatDateAR(dateStr);
+            return horaStr ? `${f} <span class="text-[10px] font-semibold text-slate-500 ml-1">${horaStr}</span>` : f;
+        }
+
+        function parseNumberAR(val) {
+            if (typeof val === 'number') return isNaN(val) ? 0 : val;
+            let s = String(val || '').trim();
+            if (!s) return 0;
+            if (s.includes(',') && s.includes('.')) {
+                s = s.replace(/\./g, '').replace(',', '.');
+            } else if (s.includes(',')) {
+                s = s.replace(',', '.');
+            }
+            const n = parseFloat(s.replace(/[^\d.-]/g, ''));
+            return isNaN(n) ? 0 : n;
+        }
+
+        function parseExcelDate(val) {
+            if (!val) return '';
+            if (val instanceof Date && !isNaN(val.getTime())) {
+                return val.toISOString().slice(0, 10);
+            }
+            if (typeof val === 'number' && val > 20000) {
+                const d = new Date(Math.round((val - 25569) * 86400 * 1000));
+                return isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+            }
+            const s = String(val).trim();
+            const m1 = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+            if (m1) return `${m1[1]}-${m1[2]}-${m1[3]}`;
+            const m2 = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+            if (m2) {
+                const yr = m2[3].length === 2 ? '20' + m2[3] : m2[3];
+                return `${yr}-${m2[2].padStart(2, '0')}-${m2[1].padStart(2, '0')}`;
+            }
+            return '';
+        }
+
+        function parseExcelTime(val) {
+            if (val === null || val === undefined || val === '') return '';
+            if (val instanceof Date && !isNaN(val.getTime())) {
+                const hh = String(val.getHours()).padStart(2, '0');
+                const mm = String(val.getMinutes()).padStart(2, '0');
+                return `${hh}:${mm}`;
+            }
+            if (typeof val === 'number') {
+                // Fracción del día en Excel (ej: 0.5 = 12:00, o serial datetime 46013.6076)
+                const frac = val % 1;
+                if (frac > 0) {
+                    const totalMinutes = Math.round(frac * 24 * 60);
+                    const hh = String(Math.floor(totalMinutes / 60) % 24).padStart(2, '0');
+                    const mm = String(totalMinutes % 60).padStart(2, '0');
+                    return `${hh}:${mm}`;
+                }
+                return '';
+            }
+            const s = String(val).trim();
+            const m = s.match(/(\d{1,2}):(\d{2})/);
+            if (m) {
+                return `${m[1].padStart(2, '0')}:${m[2]}`;
+            }
+            return '';
+        }
+
+        function isBultoItem(desc) {
+            const d = String(desc || '').toUpperCase();
+            if (d.includes('CON CAMARA')) return false;
+            return /\b(CAMARA|VALVULA|ALARGADOR|TAPITAS)\b/.test(d);
+        }
+
+        function extractPackSize(prodCode, desc) {
+            const m = String(desc || '').match(/\((\d+)\s*(?:u\.?)?\)/i);
+            return m ? parseInt(m[1], 10) : 1;
+        }
+
+        function normalizeSegment(rawSeg, desc) {
+            const s = String(rawSeg || '').toUpperCase();
+            if (s.includes('CAMIONETA') || s.includes('UTILITARIO') || s.includes('SUV') || s.includes('4X4')) return 'Camioneta';
+            if (s.includes('CAMION') || s.includes('BUS') || s.includes('AGRO') || s.includes('VIAL') || s.includes('TBR')) return 'Camion';
+            if (s.includes('AUTO') || s.includes('PCR')) return 'Auto';
+            const d = String(desc || '').toUpperCase();
+            if (/R22\.5|R20|R24|R25|1100|1000|295\/80|315\/80|385\/65/.test(d)) return 'Camion';
+            if (/\bLT\b|\bC\b|A\/T|M\/T|H\/T|10PR|8PR|215\/75|225\/75|235\/75|245\/70|265\/70|265\/65/.test(d)) return 'Camioneta';
+            return 'Auto';
+        }
+
+        function showToast(msg, isError = false) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.className = `fixed bottom-4 right-4 z-50 px-4 py-3 rounded-xl text-white text-xs font-semibold shadow-lg max-w-sm ${isError ? 'bg-rose-600' : 'bg-slate-900'}`;
+            el.classList.remove('hidden');
+            clearTimeout(window.__toastTimer);
+            window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 3500);
+        }
+
+        // ============================================================
+        // FILTERS & UI ACTIONS
+        // ============================================================
+        function setDeliveryMode(mode) {
+            deliveryMode = mode;
+            specialMode = '';
+            renderAll();
+        }
+
+        function setZoneFilter(zone, switchToRemitos = false) {
+            activeZone = (activeZone === zone && zone !== '') ? '' : zone;
+            const sel = document.getElementById('zoneSelect');
+            if (sel) sel.value = activeZone;
+            if (switchToRemitos && activeZone) {
+                switchTab('remitos');
+                document.getElementById('tablesSection').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+            renderAll();
+        }
+
+        function toggleDelayFilter(d) {
+            activeDelay = (activeDelay === d) ? '' : d;
+            document.getElementById('delaySelect').value = activeDelay;
+            switchTab('remitos');
+            renderAll();
+        }
+
+        function setDelayFilter(d) {
+            activeDelay = d;
+            renderAll();
+        }
+
+        function toggleSegmentFilter(seg) {
+            activeSegment = (activeSegment === seg) ? '' : seg;
+            if (activeSegment === 'Bultos') {
+                switchTab('bultos');
+            } else if (activeSegment) {
+                switchTab('productos');
+            }
+            renderAll();
+        }
+
+        function toggleSpecialMode(mode) {
+            specialMode = (specialMode === mode) ? '' : mode;
+            if (specialMode) {
+                activeZone = '';
+                activeDelay = '';
+                const sel = document.getElementById('zoneSelect');
+                if (sel) sel.value = '';
+                const dSel = document.getElementById('delaySelect');
+                if (dSel) dSel.value = '';
+                switchTab('remitos');
+            }
+            renderAll();
+        }
+
+        function openOutlookForRemito(remitoId) {
+            const r = remitosData.find(x => String(x.remito) === String(remitoId));
+            if (!r) return;
+
+            const days = daysSince(r.fecha);
+            const fechaHora = `${formatDateAR(r.fecha)}${r.hora ? ' ' + r.hora : ''}`;
+            const subject = `Remito ${r.remito} - ${r.cliente} (${r.zona})`;
+
+            const lines = [
+                `Hola,`,
+                ``,
+                `Comparto el detalle del siguiente remito pendiente:`,
+                ``,
+                `- Remito: ${r.remito}`,
+                `- Fecha Lote: ${fechaHora}${days > 0 ? ` (Demora: ${days} día${days === 1 ? '' : 's'})` : ''}`,
+                `- Cliente: ${r.cliente || '-'}`,
+                `- Vendedor: ${r.vendedor || '-'}`,
+                `- Zona: ${r.zona || '-'}`,
+                `- Notas: ${r.notas || '-'}`,
+                ``,
+                `Detalle de unidades:`,
+                `- Auto: ${fmtInt(r.auto)}`,
+                `- Camioneta: ${fmtInt(r.camioneta)}`,
+                `- Camión: ${fmtInt(r.camion)}`,
+                `- Total Cubiertas: ${fmtInt(r.cubiertas)}`,
+                `- Bultos: ${r.bultos > 0 ? fmtDec(r.bultos) : '0'}`,
+                ``,
+                `Saludos,`
+            ];
+
+            const mailtoUrl = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(lines.join('\r\n'))}`;
+            window.location.href = mailtoUrl;
+        }
+
+        function clearSpecialMode() {
+            specialMode = '';
+            renderAll();
+        }
+
+        function switchTab(tab) {
+            activeTab = tab;
+            ['remitos', 'zonas', 'bultos', 'productos'].forEach(t => {
+                const panel = document.getElementById(`tabPanel${t.charAt(0).toUpperCase() + t.slice(1)}`);
+                const btn = document.getElementById(`tabBtn${t.charAt(0).toUpperCase() + t.slice(1)}`);
+                if (panel) panel.classList.toggle('hidden', t !== tab);
+                if (btn) {
+                    btn.classList.toggle('border-indigo-600', t === tab);
+                    btn.classList.toggle('text-indigo-700', t === tab);
+                    btn.classList.toggle('bg-white', t === tab);
+                    btn.classList.toggle('border-transparent', t !== tab);
+                    btn.classList.toggle('text-slate-500', t !== tab);
+                }
+            });
+            if (tab === 'productos') renderProductosTable();
+        }
+
+        // ============================================================
+        // RENDERING
+        // ============================================================
+        function getActiveBasePool() {
+            // Excludes Retenido Comercial from normal pending pool
+            return remitosData.filter(r => !isRetenidoComercial(r));
+        }
+
+        function getFilteredForKPIs() {
+            if (specialMode === 'retenido') return remitosData.filter(r => isRetenidoComercial(r));
+            if (specialMode === 'stock') return getActiveBasePool().filter(r => isStockOrder(r));
+            return getActiveBasePool().filter(r => {
+                if (!matchesDeliveryMode(r.zona)) return false;
+                if (activeZone && r.zona !== activeZone) return false;
+                return true;
+            });
+        }
+
+        function renderAll() {
+            const refD = getReferenceDate();
+            document.getElementById('reportRefDate').textContent = `Ref. cálculo demora: ${refD.toLocaleDateString('es-AR')}`;
+            document.getElementById('skuCountBadge').textContent = fmtInt(Object.keys(skuMap).length);
+
+            const normalPool = getActiveBasePool();
+            const retenidos = remitosData.filter(r => isRetenidoComercial(r));
+            const stocks = normalPool.filter(r => isStockOrder(r));
+
+            // Delivery mode button counts & styles
+            document.getElementById('cntModeTodos').textContent = fmtInt(normalPool.length);
+            document.getElementById('cntModeRetira').textContent = fmtInt(normalPool.filter(r => isRetiroZone(r.zona)).length);
+            document.getElementById('cntModeLogistica').textContent = fmtInt(normalPool.filter(r => !isRetiroZone(r.zona)).length);
+
+            const modeMap = { todos: 'btnModeTodos', retira: 'btnModeRetira', logistica: 'btnModeLogistica' };
+            Object.entries(modeMap).forEach(([k, id]) => {
+                const btn = document.getElementById(id);
+                const active = deliveryMode === k && !specialMode;
+                btn.className = `px-3 py-1.5 rounded-lg text-xs font-bold transition ${active ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`;
+            });
+
+            // Frequent zones buttons
+            const zoneTotals = {};
+            let logTotalCub = 0, logTotalBul = 0;
+            let retTotalCub = 0, retTotalBul = 0;
+            for (const r of normalPool) {
+                if (!zoneTotals[r.zona]) zoneTotals[r.zona] = { cub: 0, bul: 0 };
+                zoneTotals[r.zona].cub += r.cubiertas || 0;
+                zoneTotals[r.zona].bul += r.bultos || 0;
+                if (isRetiroZone(r.zona)) {
+                    retTotalCub += r.cubiertas || 0;
+                    retTotalBul += r.bultos || 0;
+                } else {
+                    logTotalCub += r.cubiertas || 0;
+                    logTotalBul += r.bultos || 0;
+                }
+            }
+
+            // En modo 'todos', mostrar los 2 botones agrupados (LOGISTICA y RETIRA)
+            document.querySelectorAll('.group-zone-btn').forEach(btn => {
+                btn.classList.toggle('hidden', deliveryMode !== 'todos');
+            });
+            const grpLogCub = document.getElementById('grpLogCub');
+            const grpLogBul = document.getElementById('grpLogBul');
+            const grpRetCub = document.getElementById('grpRetCub');
+            const grpRetBul = document.getElementById('grpRetBul');
+            if (grpLogCub) grpLogCub.textContent = `${fmtInt(logTotalCub)} cub`;
+            if (grpLogBul) grpLogBul.textContent = `${fmtDec(logTotalBul)} bul`;
+            if (grpRetCub) grpRetCub.textContent = `${fmtInt(retTotalCub)} cub`;
+            if (grpRetBul) grpRetBul.textContent = `${fmtDec(retTotalBul)} bul`;
+
+            document.querySelectorAll('.freq-zone-btn').forEach(btn => {
+                const z = btn.getAttribute('data-zone');
+                const zType = btn.getAttribute('data-type');
+                const isRet = zType === 'retira';
+                // Ocultar zonas individuales en modo 'todos' para mostrar solo los agrupados
+                const visible = deliveryMode === zType;
+                btn.classList.toggle('hidden', !visible);
+
+                const isAct = activeZone === z;
+                const zt = zoneTotals[z] || { cub: 0, bul: 0 };
+
+                if (isRet) {
+                    btn.className = `${visible ? 'inline-flex' : 'hidden'} freq-zone-btn items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${isAct ? 'border-amber-600 bg-amber-600 text-white shadow-sm' : 'border-amber-200 bg-amber-50/70 text-amber-900 hover:border-amber-400'}`;
+                } else {
+                    btn.className = `${visible ? 'inline-flex' : 'hidden'} freq-zone-btn items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border transition ${isAct ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-400'}`;
+                }
+
+                const cubEl = btn.querySelector('.freq-cub');
+                const bulEl = btn.querySelector('.freq-bul');
+                if (cubEl) {
+                    cubEl.textContent = `${fmtInt(zt.cub)} cub`;
+                    cubEl.className = `freq-cub px-1.5 py-0.5 rounded-full text-[10px] font-bold ${isAct ? 'bg-white/25 text-white' : (isRet ? 'bg-amber-600 text-white' : 'bg-blue-700 text-white')}`;
+                }
+                if (bulEl) {
+                    bulEl.textContent = `${fmtDec(zt.bul)} bul`;
+                    bulEl.className = `freq-bul px-1.5 py-0.5 rounded-full text-[10px] font-bold ${isAct ? 'bg-white text-slate-900' : (isRet ? 'bg-amber-200 text-amber-900' : 'bg-teal-100 text-teal-800')}`;
+                }
+            });
+
+            // Active pills
+            const zPill = document.getElementById('activeZonePill');
+            if (activeZone) {
+                zPill.classList.remove('hidden');
+                document.getElementById('activeZoneName').textContent = activeZone;
+            } else {
+                zPill.classList.add('hidden');
+            }
+            const sPill = document.getElementById('activeSpecialPill');
+            if (specialMode) {
+                sPill.classList.remove('hidden');
+                document.getElementById('activeSpecialName').textContent = specialMode === 'retenido' ? 'RETENIDO COMERCIAL' : 'STOCK';
+            } else {
+                sPill.classList.add('hidden');
+            }
+
+            // Populate zone dropdown
+            const zones = [...new Set(remitosData.map(r => r.zona).filter(Boolean))].sort();
+            const sel = document.getElementById('zoneSelect');
+            sel.innerHTML = `<option value="">Todas las zonas</option>` + zones.map(z => `<option value="${z}" ${z === activeZone ? 'selected' : ''}>${z}</option>`).join('');
+
+            // Right sidebar special counters
+            document.getElementById('badgeRetenido').textContent = fmtInt(retenidos.length);
+            document.getElementById('btnRetenidoComercial').classList.toggle('ring-2', specialMode === 'retenido');
+            document.getElementById('btnRetenidoComercial').classList.toggle('ring-purple-500', specialMode === 'retenido');
+
+            document.getElementById('badgeStock').textContent = fmtInt(stocks.length);
+            document.getElementById('btnStock').classList.toggle('ring-2', specialMode === 'stock');
+            document.getElementById('btnStock').classList.toggle('ring-teal-500', specialMode === 'stock');
+
+            // Filtered pool for KPIs & sidebars
+            const kpiPool = getFilteredForKPIs();
+
+            // KPIs
+            const totCub = kpiPool.reduce((s, r) => s + (r.cubiertas || 0), 0);
+            const uniqCli = new Set(kpiPool.map(r => r.cliente)).size;
+
+            document.getElementById('kpiRemitos').textContent = fmtInt(kpiPool.length);
+            document.getElementById('kpiClientes').textContent = `${fmtInt(uniqCli)} clientes`;
+
+            // Segments
+            const totAuto = kpiPool.reduce((s, r) => s + (r.auto || 0), 0);
+            const totCamioneta = kpiPool.reduce((s, r) => s + (r.camioneta || 0), 0);
+            const totCamion = kpiPool.reduce((s, r) => s + (r.camion || 0), 0);
+            const totBultos = kpiPool.reduce((s, r) => s + (r.bultos || 0), 0);
+            const remConBultos = kpiPool.filter(r => (r.bultos || 0) > 0).length;
+            const updSeg = (key, val, cardId, valId, pctId, barId, ringClass) => {
+                const pct = totCub > 0 ? Math.round((val / totCub) * 100) : 0;
+                document.getElementById(valId).textContent = fmtInt(val);
+                document.getElementById(pctId).textContent = `${pct}%`;
+                document.getElementById(barId).style.width = `${pct}%`;
+                const card = document.getElementById(cardId);
+                card.classList.toggle('ring-2', activeSegment === key);
+                card.classList.toggle(ringClass, activeSegment === key);
+            };
+            updSeg('Auto', totAuto, 'segCardAuto', 'segValAuto', 'segPctAuto', 'segBarAuto', 'ring-blue-500');
+            updSeg('Camioneta', totCamioneta, 'segCardCamioneta', 'segValCamioneta', 'segPctCamioneta', 'segBarCamioneta', 'ring-purple-500');
+            updSeg('Camion', totCamion, 'segCardCamion', 'segValCamion', 'segPctCamion', 'segBarCamion', 'ring-emerald-500');
+
+            // Bultos segment card
+            const bPctRem = kpiPool.length > 0 ? Math.round((remConBultos / kpiPool.length) * 100) : 0;
+            document.getElementById('segValBultos').textContent = fmtDec(totBultos);
+            document.getElementById('segPctBultos').textContent = `${fmtInt(remConBultos)} rem.`;
+            document.getElementById('segBarBultos').style.width = `${bPctRem}%`;
+            const bCard = document.getElementById('segCardBultos');
+            bCard.classList.toggle('ring-2', activeSegment === 'Bultos');
+            bCard.classList.toggle('ring-teal-500', activeSegment === 'Bultos');
+
+            // Camiones Necesarios: ocultar en RETIRA y calcular solo sobre LOGISTICA
+            const trucksSection = document.getElementById('trucksSection');
+            const isRetiraActive = deliveryMode === 'retira' || (activeZone && isRetiroZone(activeZone));
+            if (trucksSection) {
+                trucksSection.classList.toggle('hidden', isRetiraActive);
+            }
+            if (!isRetiraActive) {
+                const logPool = kpiPool.filter(r => !isRetiroZone(r.zona));
+                const logAuto = logPool.reduce((s, r) => s + (r.auto || 0), 0);
+                const logCamioneta = logPool.reduce((s, r) => s + (r.camioneta || 0), 0);
+                const logCamion = logPool.reduce((s, r) => s + (r.camion || 0), 0);
+                renderTrucksCapacity(logAuto, logCamioneta, logCamion);
+            }
+
+            // Delay KPI cards (+72 hs, 48 hs, 24 hs) — excluir siempre RETENIDO COMERCIAL y STOCK
+            const delayEligiblePool = kpiPool.filter(r => !isRetenidoComercial(r) && !isStockOrder(r));
+            const d72 = delayEligiblePool.filter(r => daysSince(r.fecha) >= 3);
+            const d48 = delayEligiblePool.filter(r => daysSince(r.fecha) === 2);
+            const d24 = delayEligiblePool.filter(r => daysSince(r.fecha) === 1);
+            const sumText = (arr) => {
+                const c = arr.reduce((s, r) => s + (r.cubiertas || 0), 0);
+                const b = arr.reduce((s, r) => s + (r.bultos || 0), 0);
+                return `${fmtInt(c)} cub · ${fmtDec(b)} bultos`;
+            };
+            document.getElementById('badgeDelay72').textContent = fmtInt(d72.length);
+            document.getElementById('subDelay72').textContent = sumText(d72);
+            document.getElementById('badgeDelay48').textContent = fmtInt(d48.length);
+            document.getElementById('subDelay48').textContent = sumText(d48);
+            document.getElementById('badgeDelay24').textContent = fmtInt(d24.length);
+            document.getElementById('subDelay24').textContent = sumText(d24);
+
+            document.getElementById('cardDelay72').classList.toggle('ring-2', activeDelay === '72h');
+            document.getElementById('cardDelay72').classList.toggle('ring-rose-500', activeDelay === '72h');
+            document.getElementById('cardDelay48').classList.toggle('ring-2', activeDelay === '48h');
+            document.getElementById('cardDelay48').classList.toggle('ring-amber-500', activeDelay === '48h');
+            document.getElementById('cardDelay24').classList.toggle('ring-2', activeDelay === '24h');
+            document.getElementById('cardDelay24').classList.toggle('ring-sky-500', activeDelay === '24h');
+
+            renderOldestList(normalPool);
+            renderRemitosTable();
+            renderZonasTable(kpiPool);
+            renderBultosRefTable();
+            renderProductosTable();
+            renderCharts(kpiPool);
+        }
+
+        function renderOldestList(normalPool) {
+            // Excluir RETENIDO COMERCIAL (ya excluido en normalPool) y también STOCK
+            let source = normalPool.filter(r => !isRetenidoComercial(r) && !isStockOrder(r));
+            const badge = document.getElementById('oldestScopeBadge');
+            if (deliveryMode === 'logistica') {
+                source = source.filter(r => !isRetiroZone(r.zona));
+                badge.textContent = 'Logística';
+            } else if (deliveryMode === 'retira') {
+                source = source.filter(r => isRetiroZone(r.zona));
+                badge.textContent = 'Retira';
+            } else {
+                badge.textContent = 'Todos';
+            }
+            const top10 = [...source].sort((a, b) => (`${a.fecha || ''} ${a.hora || ''}`).localeCompare(`${b.fecha || ''} ${b.hora || ''}`)).slice(0, 10);
+            const container = document.getElementById('oldestList');
+            if (!top10.length) {
+                container.innerHTML = `<div class="text-[11px] text-slate-400 text-center py-3">Sin remitos</div>`;
+                return;
+            }
+            container.innerHTML = top10.map(r => {
+                const days = daysSince(r.fecha);
+                return `
+                    <button type="button" onclick="setZoneFilter('${r.zona}', true)" class="w-full text-left p-2.5 rounded-xl bg-slate-50 hover:bg-rose-50 border border-slate-100 hover:border-rose-200 transition">
+                        <div class="flex items-center justify-between text-xs font-bold">
+                            <span class="text-slate-800">${r.remito}</span>
+                            <span class="text-rose-600">${days}d</span>
+                        </div>
+                        <div class="text-xs text-slate-600 truncate mt-0.5">${r.cliente}</div>
+                        <div class="text-[11px] font-semibold text-indigo-600 mt-0.5">${r.zona} · ${formatDateAR(r.fecha)}${r.hora ? ' ' + r.hora : ''}</div>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function renderRemitosTable() {
+            const q = (document.getElementById('searchInput').value || '').toLowerCase().trim();
+            let list = getFilteredForKPIs().filter(r => {
+                if (activeDelay) {
+                    if (isRetenidoComercial(r) || isStockOrder(r)) return false;
+                    if (activeDelay === '72h' && daysSince(r.fecha) < 3) return false;
+                    if (activeDelay === '48h' && daysSince(r.fecha) !== 2) return false;
+                    if (activeDelay === '24h' && daysSince(r.fecha) !== 1) return false;
+                }
+                if (activeSegment === 'Auto' && !(r.auto > 0)) return false;
+                if (activeSegment === 'Camioneta' && !(r.camioneta > 0)) return false;
+                if (activeSegment === 'Camion' && !(r.camion > 0)) return false;
+                if (activeSegment === 'Bultos' && !(r.bultos > 0)) return false;
+                if (q) {
+                    const hay = `${r.remito} ${r.cliente} ${r.vendedor} ${r.zona} ${r.notas}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                return true;
+            });
+
+            // Sort by Fecha Lote + Hora ascending (oldest first)
+            list.sort((a, b) => (`${a.fecha || ''} ${a.hora || ''}`).localeCompare(`${b.fecha || ''} ${b.hora || ''}`));
+            document.getElementById('tableCountInfo').textContent = `${fmtInt(list.length)} remitos`;
+
+            const tbody = document.getElementById('remitosTableBody');
+            if (!list.length) {
+                tbody.innerHTML = `<tr><td colspan="11" class="py-8 text-center text-slate-400">No hay remitos que coincidan con los filtros.</td></tr>`;
+                return;
+            }
+            tbody.innerHTML = list.map(r => {
+                const days = daysSince(r.fecha);
+                let rowCls = 'hover:bg-slate-50 border-l-4 border-l-transparent';
+                let dayBadge = '';
+                if (days >= 3) {
+                    rowCls = 'bg-rose-50/70 hover:bg-rose-100/70 border-l-4 border-l-rose-500';
+                    dayBadge = `<span class="ml-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-200 text-rose-800">${days}d</span>`;
+                } else if (days === 2) {
+                    rowCls = 'bg-amber-50/70 hover:bg-amber-100/70 border-l-4 border-l-amber-500';
+                    dayBadge = `<span class="ml-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-200 text-amber-800">48h</span>`;
+                } else if (days === 1) {
+                    rowCls = 'bg-sky-50/70 hover:bg-sky-100/70 border-l-4 border-l-sky-500';
+                    dayBadge = `<span class="ml-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-200 text-sky-800">24h</span>`;
+                }
+                const tipoCls = isRetiroZone(r.zona) ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-800';
+                const safeRemito = String(r.remito || '').replace(/'/g, "\\'");
+                return `
+                    <tr class="${rowCls} transition-colors">
+                        <td class="py-2 px-3 whitespace-nowrap font-medium text-slate-700">${formatDateTimeAR(r.fecha, r.hora)}${dayBadge}</td>
+                        <td class="py-2 px-3 whitespace-nowrap font-bold text-slate-900">${r.remito}</td>
+                        <td class="py-2 px-3 max-w-[200px] truncate" title="${r.cliente}">${r.cliente}</td>
+                        <td class="py-2 px-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${tipoCls}">${r.zona}</span></td>
+                        <td class="py-2 px-3 max-w-[160px] truncate text-slate-500" title="${r.notas || ''}">${r.notas || '-'}</td>
+                        <td class="py-2 px-3 text-right text-blue-700 font-medium">${fmtInt(r.auto)}</td>
+                        <td class="py-2 px-3 text-right text-purple-700 font-medium">${fmtInt(r.camioneta)}</td>
+                        <td class="py-2 px-3 text-right text-emerald-700 font-medium">${fmtInt(r.camion)}</td>
+                        <td class="py-2 px-3 text-right font-bold text-slate-900">${fmtInt(r.cubiertas)}</td>
+                        <td class="py-2 px-3 text-right font-bold text-emerald-700">${r.bultos > 0 ? fmtDec(r.bultos) : '-'}</td>
+                        <td class="py-2 px-3 text-center no-print">
+                            <button type="button" onclick="openOutlookForRemito('${safeRemito}')" title="Enviar por Outlook" class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 transition cursor-pointer">
+                                <i class="fa-solid fa-envelope text-xs"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function renderZonasTable(pool) {
+            const tbody = document.getElementById('zonasTableBody');
+            if (!tbody) return;
+            const zMap = new Map();
+            for (const r of pool) {
+                const z = r.zona || 'SIN ZONA';
+                if (!zMap.has(z)) {
+                    zMap.set(z, {
+                        zona: z,
+                        isRetira: isRetiroZone(z),
+                        remitos: 0,
+                        auto: 0,
+                        camioneta: 0,
+                        camion: 0,
+                        cubiertas: 0,
+                        bultos: 0
+                    });
+                }
+                const g = zMap.get(z);
+                g.remitos += 1;
+                g.auto += r.auto || 0;
+                g.camioneta += r.camioneta || 0;
+                g.camion += r.camion || 0;
+                g.cubiertas += r.cubiertas || 0;
+                g.bultos += r.bultos || 0;
+            }
+            const rows = Array.from(zMap.values()).sort((a, b) => b.cubiertas - a.cubiertas);
+            if (!rows.length) {
+                tbody.innerHTML = `<tr><td colspan="9" class="py-6 text-center text-slate-400">Sin datos para mostrar.</td></tr>`;
+                return;
+            }
+            tbody.innerHTML = rows.map(g => `
+                <tr class="hover:bg-slate-50">
+                    <td class="py-2 px-3 font-bold text-slate-800">${g.zona}</td>
+                    <td class="py-2 px-3 text-center">
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${g.isRetira ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-800'}">
+                            ${g.isRetira ? 'RETIRA' : 'LOGISTICA'}
+                        </span>
+                    </td>
+                    <td class="py-2 px-3 text-right font-semibold">${fmtInt(g.remitos)}</td>
+                    <td class="py-2 px-3 text-right text-blue-700">${fmtInt(g.auto)}</td>
+                    <td class="py-2 px-3 text-right text-purple-700">${fmtInt(g.camioneta)}</td>
+                    <td class="py-2 px-3 text-right text-emerald-700">${fmtInt(g.camion)}</td>
+                    <td class="py-2 px-3 text-right font-bold text-slate-900">${fmtInt(g.cubiertas)}</td>
+                    <td class="py-2 px-3 text-right font-bold text-emerald-700">${g.bultos > 0 ? fmtDec(g.bultos) : '-'}</td>
+                    <td class="py-2 px-3 text-center">
+                        <button type="button" onclick="setZoneFilter('${g.zona}', true)" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white text-[11px] font-bold transition">
+                            Ver remitos
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function renderBultosRefTable() {
+            const tbody = document.getElementById('bultosRefBody');
+            if (!bultosRefData.length) {
+                tbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-slate-400">Sin ítems de bultos cargados.</td></tr>`;
+                return;
+            }
+            tbody.innerHTML = bultosRefData.map(b => `
+                <tr class="hover:bg-slate-50">
+                    <td class="py-2 px-3 font-mono font-bold text-slate-800">${b.producto}</td>
+                    <td class="py-2 px-3 text-slate-700">${b.desc}</td>
+                    <td class="py-2 px-3 text-right">${fmtInt(b.pack)}</td>
+                    <td class="py-2 px-3 text-right">${fmtInt(b.unidades)}</td>
+                    <td class="py-2 px-3 text-right font-bold text-emerald-700">${fmtDec(b.bultos)}</td>
+                </tr>
+            `).join('');
+        }
+
+        function renderProductosTable() {
+            const tbody = document.getElementById('productosTableBody');
+            const countEl = document.getElementById('prodCountInfo');
+            const searchEl = document.getElementById('prodSearchInput');
+            if (!tbody) return;
+
+            const q = (searchEl ? searchEl.value : '').toLowerCase().trim();
+            const pool = getFilteredForKPIs().filter(r => {
+                if (activeDelay) {
+                    if (isRetenidoComercial(r) || isStockOrder(r)) return false;
+                    if (activeDelay === '72h' && daysSince(r.fecha) < 3) return false;
+                    if (activeDelay === '48h' && daysSince(r.fecha) !== 2) return false;
+                    if (activeDelay === '24h' && daysSince(r.fecha) !== 1) return false;
+                }
+                return true;
+            });
+
+            const prodMap = new Map();
+            for (const r of pool) {
+                const items = Array.isArray(r.items) ? r.items : [];
+                for (const it of items) {
+                    if (activeSegment && it.seg !== activeSegment) continue;
+                    const key = `${it.seg}__${it.producto}__${it.desc}`;
+                    if (!prodMap.has(key)) {
+                        prodMap.set(key, {
+                            seg: it.seg,
+                            producto: it.producto || '-',
+                            desc: it.desc || '-',
+                            remitos: new Set(),
+                            cant: 0
+                        });
+                    }
+                    const p = prodMap.get(key);
+                    p.remitos.add(r.remito);
+                    p.cant += Number(it.cant) || 0;
+                }
+            }
+
+            let rows = Array.from(prodMap.values());
+            if (q) {
+                rows = rows.filter(p =>
+                    `${p.seg} ${p.producto} ${p.desc}`.toLowerCase().includes(q)
+                );
+            }
+            rows.sort((a, b) => b.cant - a.cant);
+
+            if (countEl) {
+                const totalUnid = rows.reduce((s, p) => s + p.cant, 0);
+                countEl.textContent = `${fmtInt(rows.length)} productos · ${fmtInt(totalUnid)} unidades`;
+            }
+
+            if (!rows.length) {
+                tbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-400">No hay productos para los filtros seleccionados. (Si acabás de abrir el panel, volvé a cargar tu Excel para ver el detalle por SKU.)</td></tr>`;
+                return;
+            }
+
+            const segBadge = (seg) => {
+                if (seg === 'Auto') return 'bg-blue-100 text-blue-800';
+                if (seg === 'Camioneta') return 'bg-purple-100 text-purple-800';
+                return 'bg-emerald-100 text-emerald-800';
+            };
+
+            tbody.innerHTML = rows.map(p => `
+                <tr class="hover:bg-slate-50">
+                    <td class="py-2 px-3 whitespace-nowrap">
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${segBadge(p.seg)}">${p.seg}</span>
+                    </td>
+                    <td class="py-2 px-3 font-mono font-bold text-slate-800">${p.producto}</td>
+                    <td class="py-2 px-3 text-slate-700">${p.desc}</td>
+                    <td class="py-2 px-3 text-right font-semibold text-slate-600">${fmtInt(p.remitos.size)}</td>
+                    <td class="py-2 px-3 text-right font-bold text-slate-900">${fmtInt(p.cant)}</td>
+                </tr>
+            `).join('');
+        }
+
+        const topLabelPlugin = {
+            id: 'topLabelPlugin',
+            afterDatasetsDraw(chart) {
+                const { ctx } = chart;
+                ctx.save();
+                chart.data.datasets.forEach((dataset, i) => {
+                    const meta = chart.getDatasetMeta(i);
+                    meta.data.forEach((bar, index) => {
+                        const value = dataset.data[index];
+                        if (value > 0) {
+                            const bg = Array.isArray(dataset.backgroundColor)
+                                ? dataset.backgroundColor[index]
+                                : dataset.backgroundColor;
+                            ctx.fillStyle = bg;
+                            ctx.font = 'bold 9px Inter, sans-serif';
+                            ctx.textAlign = 'left';
+                            ctx.textBaseline = 'middle';
+                            ctx.fillText(value, bar.x + 3, bar.y);
+                        }
+                    });
+                });
+                ctx.restore();
+            }
+        };
+
+        function renderCharts(pool) {
+            // La tarjeta lateral "Cubiertas y Bultos" fue removida; los totales por zona se muestran en la barra central.
+            return;
+        }
+
+        function renderTrucksCapacity(totAuto, totCamioneta, totCamion) {
+            const container = document.getElementById('trucksVisualContainer');
+            const countEl = document.getElementById('trucksTotalCount');
+            if (!container || !countEl) return;
+
+            // Equivalencia en camiones según capacidad: Auto 300, Camioneta 200, Camión 100
+            const totalEquiv = (totAuto / 300) + (totCamioneta / 200) + (totCamion / 100);
+            const fullTrucks = Math.floor(totalEquiv);
+            const remainderPct = Math.round((totalEquiv - fullTrucks) * 100);
+            const hasPartial = remainderPct > 0;
+            const trucksNeeded = fullTrucks + (hasPartial ? 1 : 0);
+
+            countEl.textContent = `${trucksNeeded} ${trucksNeeded === 1 ? 'camión' : 'camiones'}`;
+
+            if (trucksNeeded === 0) {
+                container.innerHTML = `<div class="text-xs text-slate-400 py-2">Sin cubiertas para calcular ocupación de camiones.</div>`;
+                return;
+            }
+
+            const buildTruckCard = (label, fillPct, barColor, labelColor) => {
+                const isFull = fillPct >= 100;
+                return `
+                    <div class="flex items-end gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200 min-w-[190px]">
+                        <div class="flex-1">
+                            <div class="flex items-center justify-center mb-1.5">
+                                <span class="text-sm font-extrabold ${labelColor}">${label}</span>
+                            </div>
+                            <!-- Caja del camión con llenado horizontal -->
+                            <div class="relative w-full h-9 rounded-md border-2 border-slate-700 bg-white overflow-hidden">
+                                <div class="h-full ${barColor} transition-all duration-300" style="width: ${fillPct}%"></div>
+                                <div class="absolute inset-0 flex items-center justify-center text-xs font-extrabold ${fillPct > 55 ? 'text-white drop-shadow-sm' : 'text-slate-700'}">
+                                    ${isFull ? '100%' : `${fillPct}%`}
+                                </div>
+                            </div>
+                            <!-- Ruedas -->
+                            <div class="flex justify-between px-2 mt-1">
+                                <span class="w-2.5 h-2.5 rounded-full bg-slate-800"></span>
+                                <span class="w-2.5 h-2.5 rounded-full bg-slate-800"></span>
+                            </div>
+                        </div>
+                        <!-- Cabina -->
+                        <div class="flex flex-col items-center">
+                            <div class="w-7 h-7 rounded-tr-lg rounded-br-sm border-2 border-slate-700 bg-blue-900 flex items-start justify-end p-0.5">
+                                <div class="w-3.5 h-2.5 rounded-tr-sm bg-sky-200"></div>
+                            </div>
+                            <span class="w-2.5 h-2.5 rounded-full bg-slate-800 mt-1"></span>
+                        </div>
+                    </div>
+                `;
+            };
+
+            let html = '';
+
+            if (fullTrucks > 0) {
+                html += buildTruckCard(
+                    `${fullTrucks} ${fullTrucks === 1 ? 'Camión completo' : 'Camiones completos'}`,
+                    100,
+                    'bg-emerald-500',
+                    'text-emerald-700'
+                );
+            }
+
+            if (hasPartial) {
+                const barColor = remainderPct >= 60 ? 'bg-blue-600' : (remainderPct >= 30 ? 'bg-amber-500' : 'bg-sky-400');
+                html += buildTruckCard(
+                    `+1 Camión parcial`,
+                    remainderPct,
+                    barColor,
+                    'text-slate-700'
+                );
+            }
+
+            container.innerHTML = html;
+        }
+
+        function handleSkuUpload(evt) {
+            const file = evt.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const wb = XLSX.read(e.target.result, { type: 'array' });
+                    const ws = wb.Sheets[wb.SheetNames[0]];
+                    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+                    const hIdx = rows.findIndex(r =>
+                        r.some(c => ['codigo', 'código', 'sku', 'producto'].includes(String(c).toLowerCase().trim()))
+                    );
+                    if (hIdx < 0) {
+                        showToast('No se encontró la columna de Código/SKU en la base.', true);
+                        return;
+                    }
+                    const headers = rows[hIdx].map(h => String(h).trim().toLowerCase());
+                    const iCod = headers.findIndex(h => ['codigo', 'código', 'sku', 'producto'].some(n => h === n || h.includes(n)));
+                    const iSeg = headers.findIndex(h => ['segmento', 'linea', 'línea', 'tipo', 'familia'].some(n => h === n || h.includes(n)));
+                    if (iCod < 0 || iSeg < 0) {
+                        showToast('La base SKU debe tener columnas "Codigo" y "Segmento".', true);
+                        return;
+                    }
+                    const newMap = {};
+                    for (let i = hIdx + 1; i < rows.length; i++) {
+                        const cod = String(rows[i][iCod] || '').replace(/\.0$/, '').trim();
+                        const seg = String(rows[i][iSeg] || '').trim();
+                        if (cod && seg) newMap[cod] = seg;
+                    }
+                    skuMap = newMap;
+                    localStorage.setItem(STORAGE_KEY_SKU, JSON.stringify(skuMap));
+                    showToast(`Base SKU cargada: ${fmtInt(Object.keys(skuMap).length)} productos.`);
+                    renderAll();
+                } catch (err) {
+                    showToast('Error al leer la base SKU.', true);
+                }
+            };
+            reader.readAsArrayBuffer(file);
+            evt.target.value = '';
+        }
+
+        function handleFileUpload(evt) {
+            const file = evt.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const wb = XLSX.read(e.target.result, { type: 'array', cellDates: true });
+                    const ws = wb.Sheets[wb.SheetNames[0]];
+                    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+                    const hIdx = rows.findIndex(r => r.some(c => String(c).toLowerCase().trim() === 'remito'));
+                    if (hIdx < 0) {
+                        showToast('No se encontró la columna "Remito" en el archivo.', true);
+                        return;
+                    }
+                    const headers = rows[hIdx].map(h => String(h).trim().toLowerCase());
+                    const col = (names) => headers.findIndex(h => names.some(n => h === n || h.includes(n)));
+
+                    const iRemito = col(['remito']);
+                    const iFechaLote = col(['fecha lote', 'fechalote']);
+                    const iHoraLote = col(['hora lote', 'horalote', 'hora']);
+                    const iFecha = col(['fecha']);
+                    const iCliente = col(['cliente']);
+                    const iVendedor = col(['vendedor']);
+                    const iNotas = col(['notas', 'nota']);
+                    const iZona = col(['zona']);
+                    const iProd = col(['producto', 'codigo', 'sku']);
+                    const iDesc = col(['descripion', 'descripcion', 'descripción', 'desc']);
+                    const iCant = col(['cantidad', 'cant']);
+
+                    const remitoMap = new Map();
+                    const bultoAgg = new Map();
+
+                    for (let i = hIdx + 1; i < rows.length; i++) {
+                        const r = rows[i];
+                        const remito = String(r[iRemito] || '').trim();
+                        if (!remito) continue;
+                        const fechaRaw = (iFechaLote >= 0 && r[iFechaLote]) ? r[iFechaLote] : (iFecha >= 0 ? r[iFecha] : '');
+                        const fecha = parseExcelDate(fechaRaw);
+                        const hora = (iHoraLote >= 0 && r[iHoraLote] !== '') ? parseExcelTime(r[iHoraLote]) : parseExcelTime(fechaRaw);
+                        const cliente = String(r[iCliente] || '').trim();
+                        const vendedor = String(r[iVendedor] || '').trim();
+                        const notas = String(r[iNotas] || '').trim();
+                        const zona = String(r[iZona] || 'SIN ZONA').trim().toUpperCase();
+                        const prod = String(r[iProd] || '').replace(/\.0$/, '').trim();
+                        const desc = String(r[iDesc] || '').trim();
+                        const cant = parseNumberAR(r[iCant]);
+
+                        if (!remitoMap.has(remito)) {
+                            remitoMap.set(remito, { remito, fecha, hora, cliente, vendedor, notas, zona, cubiertas: 0, auto: 0, camioneta: 0, camion: 0, unidBulto: 0, bultos: 0, items: [] });
+                        }
+                        const rec = remitoMap.get(remito);
+                        if (!rec.hora && hora) rec.hora = hora;
+                        if (isBultoItem(desc)) {
+                            const isTapitas = String(desc || '').toUpperCase().includes('TAPITAS');
+                            const pack = isTapitas ? cant : extractPackSize(prod, desc);
+                            const bultos = isTapitas ? 1 : (pack > 0 ? cant / pack : 0);
+                            rec.unidBulto += cant;
+                            rec.bultos += bultos;
+                            const key = prod || desc;
+                            if (!bultoAgg.has(key)) bultoAgg.set(key, { producto: prod, desc, pack, unidades: 0, bultos: 0 });
+                            const bRec = bultoAgg.get(key);
+                            bRec.unidades += cant;
+                            bRec.bultos += bultos;
+                        } else {
+                            rec.cubiertas += cant;
+                            const seg = normalizeSegment(skuMap[prod] || '', desc);
+                            if (seg === 'Auto') rec.auto += cant;
+                            else if (seg === 'Camioneta') rec.camioneta += cant;
+                            else rec.camion += cant;
+                            rec.items.push({ producto: prod, desc, seg, cant });
+                        }
+                    }
+
+                    remitosData = Array.from(remitoMap.values());
+                    bultosRefData = Array.from(bultoAgg.values()).sort((a, b) => b.bultos - a.bultos);
+                    localStorage.setItem(STORAGE_KEY_REMITOS, JSON.stringify({ remitos: remitosData, bultos: bultosRefData }));
+
+                    const totCub = remitosData.reduce((s, x) => s + x.cubiertas, 0);
+                    const totBul = remitosData.reduce((s, x) => s + x.bultos, 0);
+                    showToast(`Cargado: ${fmtInt(remitosData.length)} remitos · ${fmtInt(totCub)} cubiertas · ${fmtDec(totBul)} bultos.`);
+                    renderAll();
+                } catch (err) {
+                    showToast('Error al procesar el archivo Excel.', true);
+                }
+            };
+            reader.readAsArrayBuffer(file);
+            evt.target.value = '';
+        }
+
+        function exportCSV() {
+            const list = getFilteredForKPIs();
+            const headers = ['Fecha Lote', 'Hora Lote', 'Remito', 'Cliente', 'Vendedor', 'Zona', 'Notas', 'Auto', 'Camioneta', 'Camion', 'Cubiertas', 'Bultos'];
+            const lines = [headers.join(';')];
+            for (const r of list) {
+                lines.push([
+                    formatDateAR(r.fecha),
+                    r.hora || '',
+                    r.remito,
+                    `"${String(r.cliente || '').replace(/"/g, '""')}"`,
+                    `"${String(r.vendedor || '').replace(/"/g, '""')}"`,
+                    r.zona,
+                    `"${String(r.notas || '').replace(/"/g, '""')}"`,
+                    r.auto || 0,
+                    r.camioneta || 0,
+                    r.camion || 0,
+                    r.cubiertas || 0,
+                    (r.bultos || 0).toFixed(2).replace('.', ',')
+                ].join(';'));
+            }
+            const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `remitos_pendientes_${new Date().toISOString().slice(0, 10)}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        function resetToDefaultData() {
+            localStorage.removeItem(STORAGE_KEY_REMITOS);
+            remitosData = JSON.parse(JSON.stringify(DEFAULT_REMITOS));
+            bultosRefData = JSON.parse(JSON.stringify(DEFAULT_BULTOS_REF));
+            deliveryMode = 'todos';
+            activeZone = '';
+            activeDelay = '';
+            activeSegment = '';
+            specialMode = '';
+            showToast('Datos de ejemplo restaurados.');
+            renderAll();
+        }
+
+        function printCenterPanel() {
+            const mainEl = document.querySelector('main');
+            if (!mainEl) {
+                window.print();
+                return;
+            }
+            const clone = mainEl.cloneNode(true);
+            clone.querySelectorAll('.no-print').forEach(el => el.remove());
+
+            const win = window.open('', '_blank', 'width=1200,height=800');
+            if (!win) {
+                showToast('El navegador bloqueó la ventana de impresión. Usá Ctrl+P (o Cmd+P).', true);
+                try { window.print(); } catch (e) {}
+                return;
+            }
+
+            const title = `NEUMASUR S.A. — Remitos Pendientes (${new Date().toLocaleDateString('es-AR')})`;
+            win.document.open();
+            win.document.write(`<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>${title}</title>
+    <script src="https://cdn.tailwindcss.com"><\/script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        body { font-family: Inter, Arial, sans-serif; background: #fff; padding: 16px; }
+        .custom-scrollbar { overflow: visible !important; }
+        table { min-width: 100% !important; font-size: 11px !important; }
+        tr { break-inside: avoid; page-break-inside: avoid; }
+        @media print {
+            .print-actions { display: none !important; }
+            body { padding: 0; }
+        }
+    </style>
+</head>
+<body>
+    <div class="print-actions flex items-center justify-between mb-4 pb-3 border-b border-slate-200">
+        <div class="text-sm font-bold text-slate-800">${title}</div>
+        <button onclick="window.print()" class="px-4 py-2 rounded-lg bg-rose-600 text-white text-xs font-bold">
+            Imprimir / Guardar PDF
+        </button>
+    </div>
+    ${clone.outerHTML}
+    <script>
+        window.onload = function () {
+            setTimeout(function () { window.print(); }, 500);
+        };
+    <\/script>
+</body>
+</html>`);
+            win.document.close();
+        }
+
+        // ============================================================
+        // INIT
+        // ============================================================
+        window.onload = function () {
+            try {
+                const savedSku = localStorage.getItem(STORAGE_KEY_SKU);
+                if (savedSku) skuMap = JSON.parse(savedSku);
+                const saved = localStorage.getItem(STORAGE_KEY_REMITOS);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    remitosData = parsed.remitos || [];
+                    bultosRefData = parsed.bultos || [];
+                } else {
+                    remitosData = JSON.parse(JSON.stringify(DEFAULT_REMITOS));
+                    bultosRefData = JSON.parse(JSON.stringify(DEFAULT_BULTOS_REF));
+                }
+            } catch {
+                remitosData = JSON.parse(JSON.stringify(DEFAULT_REMITOS));
+                bultosRefData = JSON.parse(JSON.stringify(DEFAULT_BULTOS_REF));
+            }
+
+            document.getElementById('excelFileInput').addEventListener('change', handleFileUpload);
+            document.getElementById('skuFileInput').addEventListener('change', handleSkuUpload);
+            renderAll();
+        };
+    </script>
+</body>
+</html>
