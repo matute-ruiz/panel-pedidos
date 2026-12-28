@@ -215,7 +215,7 @@
                         <span class="freq-bul px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-900">0 bul</span>
                     </button>
                     <button type="button" data-zone="RETIRA DE CLIENTE YA" data-type="retira" onclick="setZoneFilter('RETIRA DE CLIENTE YA', true)" class="freq-zone-btn inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border border-amber-200 bg-amber-50/70 text-amber-900 hover:border-amber-400 transition">
-                        <span>RETIRA CLIENTE YA</span>
+                        <span>RETIRA DE CLIENTE YA</span>
                         <span class="freq-cub px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-600 text-white">0 cub</span>
                         <span class="freq-bul px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-200 text-amber-900">0 bul</span>
                     </button>
@@ -525,16 +525,37 @@
         const fmtInt = (n) => Math.round(n || 0).toLocaleString('es-AR');
         const fmtDec = (n) => (Number(n) || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+        function stripAccents(s) {
+            return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        }
+
+        function escapeHtml(s) {
+            return String(s ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function findColumnIndex(headers, names) {
+            const normHeaders = headers.map(h => stripAccents(h).trim().toLowerCase());
+            const normNames = names.map(n => stripAccents(n).trim().toLowerCase());
+            const exact = normHeaders.findIndex(h => normNames.includes(h));
+            if (exact >= 0) return exact;
+            return normHeaders.findIndex(h => normNames.some(n => h.includes(n)));
+        }
+
         function isRetiroZone(zona) {
             return RETIRO_ZONES.includes(String(zona || '').trim().toUpperCase());
         }
 
         function isRetenidoComercial(r) {
-            return String(r.notas || '').toUpperCase().includes('RETENIDO COMERCIAL');
+            return stripAccents(r.notas || '').toUpperCase().includes('RETENIDO COMERCIAL');
         }
 
         function isStockOrder(r) {
-            return String(r.notas || '').toUpperCase().includes('STOCK');
+            return stripAccents(r.notas || '').toUpperCase().includes('STOCK');
         }
 
         function matchesDeliveryMode(zona) {
@@ -576,7 +597,7 @@
 
         function formatDateTimeAR(dateStr, horaStr) {
             const f = formatDateAR(dateStr);
-            return horaStr ? `${f} <span class="text-[10px] font-semibold text-slate-500 ml-1">${horaStr}</span>` : f;
+            return horaStr ? `${f} <span class="text-[10px] font-semibold text-slate-500 ml-1">${escapeHtml(horaStr)}</span>` : f;
         }
 
         function parseNumberAR(val) {
@@ -595,11 +616,18 @@
         function parseExcelDate(val) {
             if (!val) return '';
             if (val instanceof Date && !isNaN(val.getTime())) {
-                return val.toISOString().slice(0, 10);
+                const yr = val.getFullYear();
+                const mo = String(val.getMonth() + 1).padStart(2, '0');
+                const dy = String(val.getDate()).padStart(2, '0');
+                return `${yr}-${mo}-${dy}`;
             }
             if (typeof val === 'number' && val > 20000) {
                 const d = new Date(Math.round((val - 25569) * 86400 * 1000));
-                return isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+                if (isNaN(d.getTime())) return '';
+                const yr = d.getUTCFullYear();
+                const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
+                const dy = String(d.getUTCDate()).padStart(2, '0');
+                return `${yr}-${mo}-${dy}`;
             }
             const s = String(val).trim();
             const m1 = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -638,23 +666,35 @@
             return '';
         }
 
+        function isTapitasItem(desc) {
+            return /\bTAPITAS?\b/.test(stripAccents(desc).toUpperCase());
+        }
+
         function isBultoItem(desc) {
-            const d = String(desc || '').toUpperCase();
+            const d = stripAccents(desc).toUpperCase();
             if (d.includes('CON CAMARA')) return false;
-            return /\b(CAMARA|VALVULA|ALARGADOR|TAPITAS)\b/.test(d);
+            return /\b(CAMARAS?|VALVULAS?|ALARGADOR(?:ES)?|TAPITAS?)\b/.test(d);
         }
 
         function extractPackSize(prodCode, desc) {
-            const m = String(desc || '').match(/\((\d+)\s*(?:u\.?)?\)/i);
-            return m ? parseInt(m[1], 10) : 1;
+            const s = stripAccents(desc || '');
+            // Formatos comunes: "(100 u.)", "(50)", "(100 unid.)"
+            const mParen = s.match(/\((\d+)\s*(?:u\.?|unid(?:ad(?:es)?)?\.?|pcs\.?)?\s*\)/i);
+            if (mParen) return parseInt(mParen[1], 10);
+            // Formatos explícitos de caja: "x50/caja", "x 50 u.", "caja x 50", "caja de 50", "50 u./caja"
+            const mBox = s.match(/\bcaja\s*(?:x|de)\s*(\d+)\b/i)
+                || s.match(/\bx\s*(\d+)\s*(?:u\.?|unid\.?|\/\s*caja)\b/i)
+                || s.match(/\b(\d+)\s*(?:u\.?|unid(?:ad(?:es)?)?\.?)\s*(?:\/\s*caja|\bpor\s*caja\b|\bx\s*caja\b)/i);
+            if (mBox) return parseInt(mBox[1], 10);
+            return 1;
         }
 
         function normalizeSegment(rawSeg, desc) {
-            const s = String(rawSeg || '').toUpperCase();
+            const s = stripAccents(rawSeg).toUpperCase();
             if (s.includes('CAMIONETA') || s.includes('UTILITARIO') || s.includes('SUV') || s.includes('4X4')) return 'Camioneta';
             if (s.includes('CAMION') || s.includes('BUS') || s.includes('AGRO') || s.includes('VIAL') || s.includes('TBR')) return 'Camion';
             if (s.includes('AUTO') || s.includes('PCR')) return 'Auto';
-            const d = String(desc || '').toUpperCase();
+            const d = stripAccents(desc).toUpperCase();
             if (/R22\.5|R20|R24|R25|1100|1000|295\/80|315\/80|385\/65/.test(d)) return 'Camion';
             if (/\bLT\b|\bC\b|A\/T|M\/T|H\/T|10PR|8PR|215\/75|225\/75|235\/75|245\/70|265\/70|265\/65/.test(d)) return 'Camioneta';
             return 'Auto';
@@ -675,6 +715,9 @@
         function setDeliveryMode(mode) {
             deliveryMode = mode;
             specialMode = '';
+            activeZone = '';
+            const sel = document.getElementById('zoneSelect');
+            if (sel) sel.value = '';
             renderAll();
         }
 
@@ -729,7 +772,8 @@
             const r = remitosData.find(x => String(x.remito) === String(remitoId));
             if (!r) return;
 
-            const days = daysSince(r.fecha);
+            const isExcluded = isRetenidoComercial(r) || isStockOrder(r);
+            const days = isExcluded ? 0 : daysSince(r.fecha);
             const fechaHora = `${formatDateAR(r.fecha)}${r.hora ? ' ' + r.hora : ''}`;
             const subject = `Remito ${r.remito} - ${r.cliente} (${r.zona})`;
 
@@ -895,10 +939,15 @@
                 sPill.classList.add('hidden');
             }
 
-            // Populate zone dropdown
-            const zones = [...new Set(remitosData.map(r => r.zona).filter(Boolean))].sort();
+            // Populate zone dropdown (acorde al modo activo)
+            const zoneSource = specialMode === 'retenido'
+                ? retenidos
+                : (specialMode === 'stock'
+                    ? stocks
+                    : normalPool.filter(r => matchesDeliveryMode(r.zona)));
+            const zones = [...new Set(zoneSource.map(r => r.zona).filter(Boolean))].sort();
             const sel = document.getElementById('zoneSelect');
-            sel.innerHTML = `<option value="">Todas las zonas</option>` + zones.map(z => `<option value="${z}" ${z === activeZone ? 'selected' : ''}>${z}</option>`).join('');
+            sel.innerHTML = `<option value="">Todas las zonas</option>` + zones.map(z => `<option value="${escapeHtml(z)}" ${z === activeZone ? 'selected' : ''}>${escapeHtml(z)}</option>`).join('');
 
             // Right sidebar special counters
             document.getElementById('badgeRetenido').textContent = fmtInt(retenidos.length);
@@ -1006,7 +1055,8 @@
             } else {
                 badge.textContent = 'Todos';
             }
-            const top10 = [...source].sort((a, b) => (`${a.fecha || ''} ${a.hora || ''}`).localeCompare(`${b.fecha || ''} ${b.hora || ''}`)).slice(0, 10);
+            const sortKey = (r) => `${r.fecha || '9999-99-99'} ${r.hora || ''}`;
+            const top10 = [...source].sort((a, b) => sortKey(a).localeCompare(sortKey(b))).slice(0, 10);
             const container = document.getElementById('oldestList');
             if (!top10.length) {
                 container.innerHTML = `<div class="text-[11px] text-slate-400 text-center py-3">Sin remitos</div>`;
@@ -1015,21 +1065,22 @@
             container.innerHTML = top10.map(r => {
                 const days = daysSince(r.fecha);
                 return `
-                    <button type="button" onclick="setZoneFilter('${r.zona}', true)" class="w-full text-left p-2.5 rounded-xl bg-slate-50 hover:bg-rose-50 border border-slate-100 hover:border-rose-200 transition">
+                    <button type="button" data-zone="${escapeHtml(r.zona)}" onclick="setZoneFilter(this.dataset.zone, true)" class="w-full text-left p-2.5 rounded-xl bg-slate-50 hover:bg-rose-50 border border-slate-100 hover:border-rose-200 transition">
                         <div class="flex items-center justify-between text-xs font-bold">
-                            <span class="text-slate-800">${r.remito}</span>
+                            <span class="text-slate-800">${escapeHtml(r.remito)}</span>
                             <span class="text-rose-600">${days}d</span>
                         </div>
-                        <div class="text-xs text-slate-600 truncate mt-0.5">${r.cliente}</div>
-                        <div class="text-[11px] font-semibold text-indigo-600 mt-0.5">${r.zona} · ${formatDateAR(r.fecha)}${r.hora ? ' ' + r.hora : ''}</div>
+                        <div class="text-xs text-slate-600 truncate mt-0.5">${escapeHtml(r.cliente)}</div>
+                        <div class="text-[11px] font-semibold text-indigo-600 mt-0.5">${escapeHtml(r.zona)} · ${formatDateAR(r.fecha)}${r.hora ? ' ' + escapeHtml(r.hora) : ''}</div>
                     </button>
                 `;
             }).join('');
         }
 
-        function renderRemitosTable() {
-            const q = (document.getElementById('searchInput').value || '').toLowerCase().trim();
-            let list = getFilteredForKPIs().filter(r => {
+        function getFilteredRemitos() {
+            const searchEl = document.getElementById('searchInput');
+            const q = (searchEl ? searchEl.value : '').toLowerCase().trim();
+            const list = getFilteredForKPIs().filter(r => {
                 if (activeDelay) {
                     if (isRetenidoComercial(r) || isStockOrder(r)) return false;
                     if (activeDelay === '72h' && daysSince(r.fecha) < 3) return false;
@@ -1047,8 +1098,14 @@
                 return true;
             });
 
-            // Sort by Fecha Lote + Hora ascending (oldest first)
-            list.sort((a, b) => (`${a.fecha || ''} ${a.hora || ''}`).localeCompare(`${b.fecha || ''} ${b.hora || ''}`));
+            // Sort by Fecha Lote + Hora ascending (oldest first; sin fecha al final)
+            const sortKey = (r) => `${r.fecha || '9999-99-99'} ${r.hora || ''}`;
+            list.sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
+            return list;
+        }
+
+        function renderRemitosTable() {
+            const list = getFilteredRemitos();
             document.getElementById('tableCountInfo').textContent = `${fmtInt(list.length)} remitos`;
 
             const tbody = document.getElementById('remitosTableBody');
@@ -1057,35 +1114,37 @@
                 return;
             }
             tbody.innerHTML = list.map(r => {
-                const days = daysSince(r.fecha);
+                const isExcludedFromDelay = isRetenidoComercial(r) || isStockOrder(r);
+                const days = isExcludedFromDelay ? 0 : daysSince(r.fecha);
                 let rowCls = 'hover:bg-slate-50 border-l-4 border-l-transparent';
                 let dayBadge = '';
-                if (days >= 3) {
-                    rowCls = 'bg-rose-50/70 hover:bg-rose-100/70 border-l-4 border-l-rose-500';
-                    dayBadge = `<span class="ml-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-200 text-rose-800">${days}d</span>`;
-                } else if (days === 2) {
-                    rowCls = 'bg-amber-50/70 hover:bg-amber-100/70 border-l-4 border-l-amber-500';
-                    dayBadge = `<span class="ml-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-200 text-amber-800">48h</span>`;
-                } else if (days === 1) {
-                    rowCls = 'bg-sky-50/70 hover:bg-sky-100/70 border-l-4 border-l-sky-500';
-                    dayBadge = `<span class="ml-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-200 text-sky-800">24h</span>`;
+                if (!isExcludedFromDelay) {
+                    if (days >= 3) {
+                        rowCls = 'bg-rose-50/70 hover:bg-rose-100/70 border-l-4 border-l-rose-500';
+                        dayBadge = `<span class="ml-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-200 text-rose-800">${days}d</span>`;
+                    } else if (days === 2) {
+                        rowCls = 'bg-amber-50/70 hover:bg-amber-100/70 border-l-4 border-l-amber-500';
+                        dayBadge = `<span class="ml-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-200 text-amber-800">48h</span>`;
+                    } else if (days === 1) {
+                        rowCls = 'bg-sky-50/70 hover:bg-sky-100/70 border-l-4 border-l-sky-500';
+                        dayBadge = `<span class="ml-1 text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-200 text-sky-800">24h</span>`;
+                    }
                 }
                 const tipoCls = isRetiroZone(r.zona) ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-800';
-                const safeRemito = String(r.remito || '').replace(/'/g, "\\'");
                 return `
                     <tr class="${rowCls} transition-colors">
                         <td class="py-2 px-3 whitespace-nowrap font-medium text-slate-700">${formatDateTimeAR(r.fecha, r.hora)}${dayBadge}</td>
-                        <td class="py-2 px-3 whitespace-nowrap font-bold text-slate-900">${r.remito}</td>
-                        <td class="py-2 px-3 max-w-[200px] truncate" title="${r.cliente}">${r.cliente}</td>
-                        <td class="py-2 px-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${tipoCls}">${r.zona}</span></td>
-                        <td class="py-2 px-3 max-w-[160px] truncate text-slate-500" title="${r.notas || ''}">${r.notas || '-'}</td>
+                        <td class="py-2 px-3 whitespace-nowrap font-bold text-slate-900">${escapeHtml(r.remito)}</td>
+                        <td class="py-2 px-3 max-w-[200px] truncate" title="${escapeHtml(r.cliente)}">${escapeHtml(r.cliente)}</td>
+                        <td class="py-2 px-3 whitespace-nowrap"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${tipoCls}">${escapeHtml(r.zona)}</span></td>
+                        <td class="py-2 px-3 max-w-[160px] truncate text-slate-500" title="${escapeHtml(r.notas || '')}">${escapeHtml(r.notas || '-')}</td>
                         <td class="py-2 px-3 text-right text-blue-700 font-medium">${fmtInt(r.auto)}</td>
                         <td class="py-2 px-3 text-right text-purple-700 font-medium">${fmtInt(r.camioneta)}</td>
                         <td class="py-2 px-3 text-right text-emerald-700 font-medium">${fmtInt(r.camion)}</td>
                         <td class="py-2 px-3 text-right font-bold text-slate-900">${fmtInt(r.cubiertas)}</td>
                         <td class="py-2 px-3 text-right font-bold text-emerald-700">${r.bultos > 0 ? fmtDec(r.bultos) : '-'}</td>
                         <td class="py-2 px-3 text-center no-print">
-                            <button type="button" onclick="openOutlookForRemito('${safeRemito}')" title="Enviar por Outlook" class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 transition cursor-pointer">
+                            <button type="button" data-remito="${escapeHtml(r.remito)}" onclick="openOutlookForRemito(this.dataset.remito)" title="Enviar por Outlook" class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 transition cursor-pointer">
                                 <i class="fa-solid fa-envelope text-xs"></i>
                             </button>
                         </td>
@@ -1127,7 +1186,7 @@
             }
             tbody.innerHTML = rows.map(g => `
                 <tr class="hover:bg-slate-50">
-                    <td class="py-2 px-3 font-bold text-slate-800">${g.zona}</td>
+                    <td class="py-2 px-3 font-bold text-slate-800">${escapeHtml(g.zona)}</td>
                     <td class="py-2 px-3 text-center">
                         <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${g.isRetira ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-800'}">
                             ${g.isRetira ? 'RETIRA' : 'LOGISTICA'}
@@ -1140,7 +1199,7 @@
                     <td class="py-2 px-3 text-right font-bold text-slate-900">${fmtInt(g.cubiertas)}</td>
                     <td class="py-2 px-3 text-right font-bold text-emerald-700">${g.bultos > 0 ? fmtDec(g.bultos) : '-'}</td>
                     <td class="py-2 px-3 text-center">
-                        <button type="button" onclick="setZoneFilter('${g.zona}', true)" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white text-[11px] font-bold transition">
+                        <button type="button" data-zone="${escapeHtml(g.zona)}" onclick="setZoneFilter(this.dataset.zone, true)" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white text-[11px] font-bold transition">
                             Ver remitos
                         </button>
                     </td>
@@ -1154,15 +1213,19 @@
                 tbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-slate-400">Sin ítems de bultos cargados.</td></tr>`;
                 return;
             }
-            tbody.innerHTML = bultosRefData.map(b => `
-                <tr class="hover:bg-slate-50">
-                    <td class="py-2 px-3 font-mono font-bold text-slate-800">${b.producto}</td>
-                    <td class="py-2 px-3 text-slate-700">${b.desc}</td>
-                    <td class="py-2 px-3 text-right">${fmtInt(b.pack)}</td>
-                    <td class="py-2 px-3 text-right">${fmtInt(b.unidades)}</td>
-                    <td class="py-2 px-3 text-right font-bold text-emerald-700">${fmtDec(b.bultos)}</td>
-                </tr>
-            `).join('');
+            tbody.innerHTML = bultosRefData.map(b => {
+                const isFixed = b.fixedOne || isTapitasItem(b.desc);
+                const packLabel = isFixed ? 'Fijo (1)' : (b.pack > 0 ? fmtInt(b.pack) : '-');
+                return `
+                    <tr class="hover:bg-slate-50">
+                        <td class="py-2 px-3 font-mono font-bold text-slate-800">${escapeHtml(b.producto)}</td>
+                        <td class="py-2 px-3 text-slate-700">${escapeHtml(b.desc)}</td>
+                        <td class="py-2 px-3 text-right">${packLabel}</td>
+                        <td class="py-2 px-3 text-right">${fmtInt(b.unidades)}</td>
+                        <td class="py-2 px-3 text-right font-bold text-emerald-700">${fmtDec(b.bultos)}</td>
+                    </tr>
+                `;
+            }).join('');
         }
 
         function renderProductosTable() {
@@ -1172,6 +1235,7 @@
             if (!tbody) return;
 
             const q = (searchEl ? searchEl.value : '').toLowerCase().trim();
+            const segFilter = (activeSegment && activeSegment !== 'Bultos') ? activeSegment : '';
             const pool = getFilteredForKPIs().filter(r => {
                 if (activeDelay) {
                     if (isRetenidoComercial(r) || isStockOrder(r)) return false;
@@ -1186,7 +1250,7 @@
             for (const r of pool) {
                 const items = Array.isArray(r.items) ? r.items : [];
                 for (const it of items) {
-                    if (activeSegment && it.seg !== activeSegment) continue;
+                    if (segFilter && it.seg !== segFilter) continue;
                     const key = `${it.seg}__${it.producto}__${it.desc}`;
                     if (!prodMap.has(key)) {
                         prodMap.set(key, {
@@ -1230,10 +1294,10 @@
             tbody.innerHTML = rows.map(p => `
                 <tr class="hover:bg-slate-50">
                     <td class="py-2 px-3 whitespace-nowrap">
-                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${segBadge(p.seg)}">${p.seg}</span>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${segBadge(p.seg)}">${escapeHtml(p.seg)}</span>
                     </td>
-                    <td class="py-2 px-3 font-mono font-bold text-slate-800">${p.producto}</td>
-                    <td class="py-2 px-3 text-slate-700">${p.desc}</td>
+                    <td class="py-2 px-3 font-mono font-bold text-slate-800">${escapeHtml(p.producto)}</td>
+                    <td class="py-2 px-3 text-slate-700">${escapeHtml(p.desc)}</td>
                     <td class="py-2 px-3 text-right font-semibold text-slate-600">${fmtInt(p.remitos.size)}</td>
                     <td class="py-2 px-3 text-right font-bold text-slate-900">${fmtInt(p.cant)}</td>
                 </tr>
@@ -1277,8 +1341,12 @@
 
             // Equivalencia en camiones según capacidad: Auto 300, Camioneta 200, Camión 100
             const totalEquiv = (totAuto / 300) + (totCamioneta / 200) + (totCamion / 100);
-            const fullTrucks = Math.floor(totalEquiv);
-            const remainderPct = Math.round((totalEquiv - fullTrucks) * 100);
+            let fullTrucks = Math.floor(totalEquiv);
+            let remainderPct = Math.round((totalEquiv - fullTrucks) * 100);
+            if (remainderPct >= 100) {
+                fullTrucks += 1;
+                remainderPct = 0;
+            }
             const hasPartial = remainderPct > 0;
             const trucksNeeded = fullTrucks + (hasPartial ? 1 : 0);
 
@@ -1345,6 +1413,32 @@
             container.innerHTML = html;
         }
 
+        function reclassifyRemitosWithSkuMap() {
+            let reclassified = 0;
+            for (const rec of remitosData) {
+                if (!Array.isArray(rec.items) || rec.items.length === 0) continue;
+                let auto = 0, camioneta = 0, camion = 0, cubiertas = 0;
+                for (const it of rec.items) {
+                    const cant = Number(it.cant) || 0;
+                    const seg = normalizeSegment(skuMap[it.producto] || '', it.desc || '');
+                    it.seg = seg;
+                    cubiertas += cant;
+                    if (seg === 'Auto') auto += cant;
+                    else if (seg === 'Camioneta') camioneta += cant;
+                    else camion += cant;
+                }
+                rec.auto = auto;
+                rec.camioneta = camioneta;
+                rec.camion = camion;
+                rec.cubiertas = cubiertas;
+                reclassified += 1;
+            }
+            if (reclassified > 0) {
+                localStorage.setItem(STORAGE_KEY_REMITOS, JSON.stringify({ remitos: remitosData, bultos: bultosRefData }));
+            }
+            return reclassified;
+        }
+
         function handleSkuUpload(evt) {
             const file = evt.target.files[0];
             if (!file) return;
@@ -1355,15 +1449,15 @@
                     const ws = wb.Sheets[wb.SheetNames[0]];
                     const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
                     const hIdx = rows.findIndex(r =>
-                        r.some(c => ['codigo', 'código', 'sku', 'producto'].includes(String(c).toLowerCase().trim()))
+                        r.some(c => ['codigo', 'sku', 'producto'].includes(stripAccents(c).toLowerCase().trim()))
                     );
                     if (hIdx < 0) {
                         showToast('No se encontró la columna de Código/SKU en la base.', true);
                         return;
                     }
-                    const headers = rows[hIdx].map(h => String(h).trim().toLowerCase());
-                    const iCod = headers.findIndex(h => ['codigo', 'código', 'sku', 'producto'].some(n => h === n || h.includes(n)));
-                    const iSeg = headers.findIndex(h => ['segmento', 'linea', 'línea', 'tipo', 'familia'].some(n => h === n || h.includes(n)));
+                    const headers = rows[hIdx];
+                    const iCod = findColumnIndex(headers, ['codigo', 'sku', 'producto']);
+                    const iSeg = findColumnIndex(headers, ['segmento', 'linea', 'tipo', 'familia']);
                     if (iCod < 0 || iSeg < 0) {
                         showToast('La base SKU debe tener columnas "Codigo" y "Segmento".', true);
                         return;
@@ -1376,7 +1470,8 @@
                     }
                     skuMap = newMap;
                     localStorage.setItem(STORAGE_KEY_SKU, JSON.stringify(skuMap));
-                    showToast(`Base SKU cargada: ${fmtInt(Object.keys(skuMap).length)} productos.`);
+                    const recl = reclassifyRemitosWithSkuMap();
+                    showToast(`Base SKU cargada: ${fmtInt(Object.keys(skuMap).length)} productos${recl > 0 ? ` (${fmtInt(recl)} remitos reclasificados)` : ''}.`);
                     renderAll();
                 } catch (err) {
                     showToast('Error al leer la base SKU.', true);
@@ -1395,13 +1490,13 @@
                     const wb = XLSX.read(e.target.result, { type: 'array', cellDates: true });
                     const ws = wb.Sheets[wb.SheetNames[0]];
                     const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
-                    const hIdx = rows.findIndex(r => r.some(c => String(c).toLowerCase().trim() === 'remito'));
+                    const hIdx = rows.findIndex(r => r.some(c => stripAccents(c).toLowerCase().trim() === 'remito'));
                     if (hIdx < 0) {
                         showToast('No se encontró la columna "Remito" en el archivo.', true);
                         return;
                     }
-                    const headers = rows[hIdx].map(h => String(h).trim().toLowerCase());
-                    const col = (names) => headers.findIndex(h => names.some(n => h === n || h.includes(n)));
+                    const headers = rows[hIdx];
+                    const col = (names) => findColumnIndex(headers, names);
 
                     const iRemito = col(['remito']);
                     const iFechaLote = col(['fecha lote', 'fechalote']);
@@ -1412,7 +1507,7 @@
                     const iNotas = col(['notas', 'nota']);
                     const iZona = col(['zona']);
                     const iProd = col(['producto', 'codigo', 'sku']);
-                    const iDesc = col(['descripion', 'descripcion', 'descripción', 'desc']);
+                    const iDesc = col(['descripion', 'descripcion', 'desc']);
                     const iCant = col(['cantidad', 'cant']);
 
                     const remitoMap = new Map();
@@ -1439,13 +1534,13 @@
                         const rec = remitoMap.get(remito);
                         if (!rec.hora && hora) rec.hora = hora;
                         if (isBultoItem(desc)) {
-                            const isTapitas = String(desc || '').toUpperCase().includes('TAPITAS');
-                            const pack = isTapitas ? cant : extractPackSize(prod, desc);
+                            const isTapitas = isTapitasItem(desc);
+                            const pack = isTapitas ? 0 : extractPackSize(prod, desc);
                             const bultos = isTapitas ? 1 : (pack > 0 ? cant / pack : 0);
                             rec.unidBulto += cant;
                             rec.bultos += bultos;
                             const key = prod || desc;
-                            if (!bultoAgg.has(key)) bultoAgg.set(key, { producto: prod, desc, pack, unidades: 0, bultos: 0 });
+                            if (!bultoAgg.has(key)) bultoAgg.set(key, { producto: prod, desc, pack, fixedOne: isTapitas, unidades: 0, bultos: 0 });
                             const bRec = bultoAgg.get(key);
                             bRec.unidades += cant;
                             bRec.bultos += bultos;
@@ -1476,7 +1571,7 @@
         }
 
         function exportCSV() {
-            const list = getFilteredForKPIs();
+            const list = getFilteredRemitos();
             const headers = ['Fecha Lote', 'Hora Lote', 'Remito', 'Cliente', 'Vendedor', 'Zona', 'Notas', 'Auto', 'Camioneta', 'Camion', 'Cubiertas', 'Bultos'];
             const lines = [headers.join(';')];
             for (const r of list) {
@@ -1495,11 +1590,13 @@
                     (r.bultos || 0).toFixed(2).replace('.', ',')
                 ].join(';'));
             }
+            const now = new Date();
+            const dateTag = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
             const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `remitos_pendientes_${new Date().toISOString().slice(0, 10)}.csv`;
+            a.download = `remitos_pendientes_${dateTag}.csv`;
             a.click();
             URL.revokeObjectURL(url);
         }
